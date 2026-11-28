@@ -12,6 +12,22 @@ const fields: ExtractedDocumentFields = {
   documentType: 'invoice',
   rawText: '',
 };
+
+it.each([
+  ['RECEIPT\nThank you for shopping\nWalmart Supercenter', 'Walmart Supercenter'],
+  ['SALE\nCard ****1111\n10/05/2026', null],
+  ['Acme Supplies\nStatement of Account', 'Acme Supplies'],
+])('extracts a single vendor line from %j', (text, vendor) => {
+  expect(extractFieldsFromText(text).vendorName).toBe(vendor);
+});
+
+it.each([
+  ['Subtotal 100.00\nTax 8.25\nTotal 108.25\nThank you', 108.25],
+  ['Subtotal 40.00\nTotal 48.00\nBalance 0.00', 48],
+  ['Gesamtbetrag 1.234,56 EUR', 1234.56],
+])('extracts the labeled total from %j', (text, total) => {
+  expect(extractFieldsFromText(text).totalAmount).toBe(total);
+});
 const transaction: QBOTransaction = {
   txnId: 'txn-1', txnType: 'Bill', date: '2026-10-01', vendor: 'Acme Supplies', amount: 125.5, docNumber: 'INV-123',
 };
@@ -124,15 +140,16 @@ describe('claimed transaction matching', () => {
     expect(result.matchSignals.vendorMatch).toBe(true);
   });
 
-  it('matches a unique vendor, date and document number even when the amount differs', async () => {
+  it.each([125.23, null])('suggests the transaction without auto-matching when the amount is %s', async (totalAmount) => {
     const result = await matchDocumentToTransactions('amount-warning', {
-      ...fields, vendorName: "Amy's Bird Sanctuary", documentDate: '2026-10-16', documentNumber: '1001', totalAmount: 125.23,
+      ...fields, vendorName: "Amy's Bird Sanctuary", documentDate: '2026-10-16', documentNumber: '1001', totalAmount,
     }, undefined, [{
       txnId: '9', txnType: 'Invoice', vendor: "Amy's Bird Sanctuary", date: '2026-10-16', docNumber: '1001', amount: 108,
     }], 'realm-1');
 
-    expect(result.status).toBe('matched');
-    expect(result.transactionId).toBe('9');
+    expect(result.status).toBe('multiple_candidates');
+    expect(result.transactionId).toBeNull();
+    expect(result.allCandidates?.map(candidate => candidate.txnId)).toContain('9');
     expect(result.confidence).toBe(70);
     expect(result.matchSignals).toMatchObject({ vendorMatch: true, dateMatch: true, documentNumberMatch: true, amountMatch: false });
   });

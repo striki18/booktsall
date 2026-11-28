@@ -16,7 +16,7 @@ export async function GET(
 
     const { data: inbox, error } = await supabaseAdmin
       .from('company_inboxes')
-      .select('*')
+      .select('id')
       .eq('token', token)
       .single();
 
@@ -24,14 +24,7 @@ export async function GET(
       return NextResponse.json({ error: 'Inbox not found' }, { status: 404 });
     }
 
-    return NextResponse.json({
-      inbox: {
-        id: inbox.id,
-        realm_id: inbox.realm_id,
-        token: inbox.token,
-        created_at: inbox.created_at,
-      },
-    });
+    return NextResponse.json({ inbox: { available: true } }, { headers: { 'Cache-Control': 'no-store' } });
   } catch {
     console.error('Public inbox lookup failed');
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

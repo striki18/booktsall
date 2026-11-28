@@ -122,28 +122,50 @@ async function findExactTransactionAttachment(
   qboTxnId: string,
   realmId: string,
   contentHash: string,
+  checkedVersions: Map<string, string>,
 ) {
+  const versions = new Map<string, string>();
+  for (const metadata of attachables) {
+    const row = metadata as { Id?: unknown; SyncToken?: unknown } | null;
+    if (typeof row?.Id === 'string' && typeof row.SyncToken === 'string' && row.SyncToken.length > 0) {
+      versions.set(row.Id, row.SyncToken);
+    }
+  }
   const related = normalizeAttachables(attachables).filter((attachable) =>
     String(attachable.entityId ?? '') === qboTxnId &&
     String(attachable.entityType ?? '').toLowerCase() === qboTxnType.toLowerCase()
   );
-  for (const attachable of related) {
-    const attachableId = String(attachable.attachableId ?? '');
-    if (!/^\d+$/.test(attachableId)) {
-      throw new QboAttachmentWorkflowError('An existing transaction attachment could not be identified safely', 503);
+  const comparisonStartedAt = performance.now();
+  let checked = 0;
+  try {
+    for (const attachable of related) {
+      const attachableId = String(attachable.attachableId ?? '');
+      if (!/^\d+$/.test(attachableId)) {
+        throw new QboAttachmentWorkflowError('An existing transaction attachment could not be identified safely', 503);
+      }
+      const version = versions.get(attachableId);
+      if (version !== undefined && checkedVersions.get(attachableId) === version) continue;
+      let downloaded: Awaited<ReturnType<typeof downloadAttachableBytes>>;
+      try {
+        downloaded = await downloadAttachableBytes(attachableId, realmId);
+        checked++;
+      } catch {
+        // Do not upload when an existing attachment cannot be checked for identical bytes.
+        throw new QboAttachmentWorkflowError('Existing QuickBooks evidence could not be checked for an exact duplicate', 503);
+      }
+      if (createHash('sha256').update(downloaded.bytes).digest('hex') === contentHash) {
+        return { attachableId, httpStatus: downloaded.httpStatus };
+      }
+      if (version !== undefined) checkedVersions.set(attachableId, version);
     }
-    let downloaded: Awaited<ReturnType<typeof downloadAttachableBytes>>;
-    try {
-      downloaded = await downloadAttachableBytes(attachableId, realmId);
-    } catch {
-      // Do not upload when an existing attachment cannot be checked for identical bytes.
-      throw new QboAttachmentWorkflowError('Existing QuickBooks evidence could not be checked for an exact duplicate', 503);
-    }
-    if (createHash('sha256').update(downloaded.bytes).digest('hex') === contentHash) {
-      return { attachableId, httpStatus: downloaded.httpStatus };
-    }
+    return null;
+  } finally {
+    console.info('QuickBooks duplicate comparison timing', {
+      candidates: related.length,
+      checked,
+      elapsedMs: Math.round(performance.now() - comparisonStartedAt),
+    });
   }
-  return null;
 }
 
 async function linkExactDuplicate(input: {
@@ -349,8 +371,10 @@ export async function uploadFirstEvidenceItemToQbo(input: {
     throw new QboAttachmentWorkflowError('QuickBooks already has evidence for this transaction; human review is required', 409);
   }
 
+  // Reuse a non-match only within this attempt and only for the same QBO revision.
+  const checkedVersions = new Map<string, string>();
   if (isApprovedAdditional && linkedToTransaction(firstCheck.attachables, qboTxnType, qboTxnId)) {
-    const exact = await findExactTransactionAttachment(firstCheck.attachables, qboTxnType, qboTxnId, input.realmId, contentHash);
+    const exact = await findExactTransactionAttachment(firstCheck.attachables, qboTxnType, qboTxnId, input.realmId, contentHash, checkedVersions);
     if (exact) {
       return linkExactDuplicate({
         realmId: input.realmId, evidenceItemId: item.id, attemptId: randomUUID(), actorUserId: input.actorUserId,
@@ -441,7 +465,7 @@ export async function uploadFirstEvidenceItemToQbo(input: {
       throw new QboAttachmentWorkflowError('Evidence appeared during preflight; human review is required', 409);
     }
     if (isApprovedAdditional && transactionAlreadyHasQboEvidence) {
-      const exact = await findExactTransactionAttachment(latestAttachables.attachables, qboTxnType, qboTxnId, input.realmId, contentHash);
+      const exact = await findExactTransactionAttachment(latestAttachables.attachables, qboTxnType, qboTxnId, input.realmId, contentHash, checkedVersions);
       if (exact) {
         return await linkExactDuplicate({
           realmId: input.realmId, evidenceItemId: item.id, attemptId, actorUserId: input.actorUserId,

@@ -50,6 +50,7 @@ export async function POST(request: Request, { params }: RouteContext) {
     return NextResponse.json({ error: 'Invalid review note' }, { status: 400 });
   }
 
+  const decisionStartedAt = performance.now();
   const { data: item, error } = await supabaseAdmin.rpc('record_qbo_evidence_item_review', {
     p_realm_id: auth.realmId,
     p_evidence_item_id: id,
@@ -74,6 +75,8 @@ export async function POST(request: Request, { params }: RouteContext) {
     }, { status: 200 });
   }
 
+  const decisionMs = Math.round(performance.now() - decisionStartedAt);
+  const attachmentStartedAt = performance.now();
   try {
     const attachment = await uploadFirstEvidenceItemToQbo({
       evidenceItemId: id,
@@ -87,5 +90,7 @@ export async function POST(request: Request, { params }: RouteContext) {
     }
     console.error('Approved evidence attachment failed');
     return NextResponse.json({ decisionRecorded: true, item, error: 'Approved evidence could not be attached' }, { status: 500 });
+  } finally {
+    console.info('Evidence review timing', { decisionMs, attachmentMs: Math.round(performance.now() - attachmentStartedAt) });
   }
 }

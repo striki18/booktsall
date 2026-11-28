@@ -224,6 +224,24 @@ describe('QBO attachment workflow completion', () => {
     expect(mocks.updatedTables).not.toContain('qbo_evidence_register');
   });
 
+  it.each(['1', '2', undefined])('rechecks duplicate bytes only when the revision cannot be reused (%s)', async (latestVersion) => {
+    const queues = new Map<string, unknown[]>([
+      ['qbo_evidence_items', [{ ...primaryItem, content_sha256: contentSha256, review_status: 'approved', evidence_role: 'additional' }, { id: evidenceItemId }]],
+      ['qbo_evidence_item_review_events', [{ id: 'approval', action: 'approve_additional', selected_register_entry_id: registerEntryId }]],
+      ['qbo_evidence_register', [register]],
+      ['inbox_documents', [document]],
+    ]);
+    mocks.maybeSingle.mockImplementation((table: string) => ({ data: queues.get(table)?.shift() ?? null, error: null }));
+    const existing = { Id: '9002', SyncToken: '1', attachableId: '9002', entityId: '500', entityType: 'Bill' };
+    mocks.getAttachables.mockResolvedValue({ attachables: [existing], httpStatus: 200 });
+    mocks.getAttachablesForTransaction.mockResolvedValue({ attachables: [{ ...existing, SyncToken: latestVersion }], httpStatus: 200 });
+    mocks.downloadAttachableBytes.mockResolvedValue({ bytes: Buffer.from('different'), httpStatus: 200 });
+
+    await expect(uploadFirstEvidenceItemToQbo({ evidenceItemId, realmId, actorUserId: 'reviewer-1' })).resolves.toMatchObject({ status: 'verified' });
+    expect(mocks.downloadAttachableBytes).toHaveBeenCalledTimes(latestVersion === '1' ? 1 : 2);
+    expect(mocks.uploadAttachable).toHaveBeenCalledOnce();
+  });
+
   it('links identical existing QBO bytes without uploading a second copy', async () => {
     const approvedAdditional = {
       ...primaryItem, content_sha256: contentSha256, review_status: 'approved', evidence_role: 'additional',

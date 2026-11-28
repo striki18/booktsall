@@ -8,13 +8,15 @@
  * Wraps in double quotes if value contains comma, double quote, or newline.
  * Escapes existing double quotes by doubling them.
  */
-export function escapeCsvValue(value: any): string {
+export function escapeCsvValue(value: unknown): string {
   if (value === null || value === undefined) {
     return '';
   }
   const raw = String(value);
   // Prevent spreadsheet applications from evaluating untrusted cell values as formulas.
-  const str = /^[\u0000-\u0020]*[=+\-@]/.test(raw) ? "'" + raw : raw;
+  const isNegativeNumber = /^-\d+(?:\.\d+)?$/.test(raw);
+  const formulaRisk = /^[\u0000-\u0020]*[=+\-@]|^ *[\t\r\n]/.test(raw);
+  const str = formulaRisk && !isNegativeNumber ? "'" + raw : raw;
   // Check if escaping is needed
   if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
     // Escape double quotes by doubling them

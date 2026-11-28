@@ -3,6 +3,7 @@
 import { ChangeEvent, DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WorkspaceHeader, useWordingMode } from "@/app/quickbooks/icons";
 import { buildQboTransactionUrl } from "@/lib/qbo-links";
+import { escapeCsvValue } from "@/lib/csv";
 import { DocumentTable } from "./components/document-table";
 import { DocumentToolbar } from "./components/document-toolbar";
 import { EmptyDocuments } from "./components/empty-documents";
@@ -207,7 +208,6 @@ export default function DocumentsPage() {
   function exportSelectedDocuments() {
     const selected = documents.filter((document) => selectedIds.has(document.id));
     if (selected.length === 0) return;
-    const escapeCsv = (value: unknown) => `"${String(value ?? "").replaceAll('"', '""')}"`;
     const rows = [
       ["File name", "File type", "Size bytes", "Uploaded at", "Status", "Transaction type", "Transaction number", "Transaction name", "Transaction amount", "QBO ID"],
       ...selected.map((document) => {
@@ -215,7 +215,7 @@ export default function DocumentsPage() {
         return [document.name, getFileCategory(document), document.size, document.uploadedAt, getDocumentStatusLabel(document), transaction?.type, transaction?.documentNumber, transaction?.name, transaction?.amount, transaction?.qboTxnId];
       }),
     ];
-    downloadBlob(new Blob([rows.map((row) => row.map(escapeCsv).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }), `Zevidt-selected-documents-${new Date().toISOString().slice(0, 10)}.csv`);
+    downloadBlob(new Blob([rows.map((row) => row.map(escapeCsvValue).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }), `Zevidt-selected-documents-${new Date().toISOString().slice(0, 10)}.csv`);
   }
 
   async function deleteDocument(id: string) {

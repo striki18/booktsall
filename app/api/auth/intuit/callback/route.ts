@@ -33,8 +33,7 @@ async function exchangeCode(
     body: body.toString(),
   });
   if (!res.ok) {
-    const txt = await res.text();
-    throw new Error(`Token exchange failed: ${res.status} ${txt}`);
+    throw new Error(`Token exchange failed: ${res.status}`);
   }
   return res.json();
 }
@@ -63,7 +62,7 @@ export async function GET(request: Request) {
   // Keep the isolated development realm guard for the first connection. Once
   // the signed-in account already owns a connected company, another realm may
   // be added only through this fresh Intuit consent callback.
-  if (!expectedRealmId || (previouslyAuthorizedRealms.size === 0 && realmId !== expectedRealmId)) {
+  if (!/^\d+$/.test(realmId) || !expectedRealmId || (previouslyAuthorizedRealms.size === 0 && realmId !== expectedRealmId)) {
     return NextResponse.json({ error: 'QuickBooks company is not authorized' }, { status: 403 });
   }
 
@@ -83,6 +82,25 @@ export async function GET(request: Request) {
 
   try {
     const tokenData = await exchangeCode(code, codeVerifier, process.env.INTUIT_REDIRECT_URI!);
+    if (typeof tokenData.access_token !== 'string' || !tokenData.access_token ||
+        typeof tokenData.refresh_token !== 'string' || !tokenData.refresh_token ||
+        !Number.isFinite(Number(tokenData.expires_in)) || Number(tokenData.expires_in) <= 0) {
+      throw new Error('Invalid QuickBooks token response');
+    }
+    const company = await fetch(`https://sandbox-quickbooks.api.intuit.com/v3/company/${realmId}/companyinfo/${realmId}`, {
+      headers: { Authorization: `Bearer ${tokenData.access_token}`, Accept: 'application/json' },
+      cache: 'no-store',
+      redirect: 'error',
+    });
+    if (!company.ok || !(await company.json())?.CompanyInfo?.Id) {
+      const response = NextResponse.json({ error: 'QuickBooks company is not authorized' }, { status: 403 });
+      response.cookies.delete('intuit_oauth_state');
+      response.cookies.delete('intuit_code_verifier');
+      return response;
+    }
+    const { data: membership, error: membershipLookupError } = await supabaseAdmin
+      .from('qbo_company_memberships').select('user_id').eq('realm_id', realmId).eq('user_id', user.id).maybeSingle();
+    if (membershipLookupError) throw membershipLookupError;
   const expiresIn = Number(tokenData.expires_in);
   // Store expires_at as an ISO timestamp string (compatible with the
   // timestamp with time zone column). Previously we stored epoch seconds,
@@ -90,18 +108,23 @@ export async function GET(request: Request) {
   // migration changed the column type.
   const expiresAt = new Date(Date.now() + expiresIn * 1000).toISOString();
 
-    // Upsert token row in Supabase
-    const { error } = await supabaseAdmin
-      .from('quickbooks_tokens')
-      .upsert({
+    const tokenTable = supabaseAdmin.from('quickbooks_tokens');
+    const tokenRow = {
         realm_id: realmId,
         access_token: tokenData.access_token,
         refresh_token: tokenData.refresh_token,
         expires_at: expiresAt,
-      }, { onConflict: 'realm_id' });
+    };
+    // A new connection may create a realm, but only an existing member may replace its tokens.
+    const { error } = membership
+      ? await tokenTable.upsert(tokenRow, { onConflict: 'realm_id' })
+      : await tokenTable.insert(tokenRow);
 
     if (error) {
-      console.error('Supabase upsert error:', error);
+      if (!membership && error.code === '23505') {
+        return NextResponse.json({ error: 'QuickBooks company is already connected' }, { status: 403 });
+      }
+      console.error('QuickBooks token persistence failed');
       return NextResponse.json({ error: 'Database error' }, { status: 500 });
     }
 

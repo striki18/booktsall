@@ -262,7 +262,6 @@ export function extractFieldsFromText(text: string): ExtractedDocumentFields {
   const vendorPatterns = [
     /(?:vendor|supplier|from|bill to|pay to):\s*([^\n\r]+)/i,
     /(?:company|business)\s*[:\-]\s*([^\n\r]+)/i,
-    /^([A-Z][A-Za-z\s&.,'-]{2,})\s*(?:\n|$)/m, // First line that looks like a company name
   ];
 
   for (const pattern of vendorPatterns) {
@@ -271,6 +270,12 @@ export function extractFieldsFromText(text: string): ExtractedDocumentFields {
       result.vendorName = match[1].trim();
       break;
     }
+  }
+  if (!result.vendorName) {
+    result.vendorName = text.split(/\r?\n/).map(line => line.trim()).slice(0, 8).find(line =>
+      /^[\p{L}][\p{L} &'’.,-]{2,}$/u.test(line) &&
+      !/^(?:receipt|sale|invoice|bill|statement of account|thank you|welcome|card|subtotal|total|balance|amount)\b/i.test(line)
+    ) ?? null;
   }
 
   // Date patterns (various formats)
@@ -290,22 +295,21 @@ export function extractFieldsFromText(text: string): ExtractedDocumentFields {
   }
 
   // Amount patterns - prioritize explicit total labels in order of specificity
-  const explicitTotalPatterns = [
-    { label: 'grand total', pattern: /grand total:\s*\$?([\d,]+\.?\d*)/gi },
-    { label: 'total amount', pattern: /total amount:\s*\$?([\d,]+\.?\d*)/gi },
-    { label: 'total', pattern: /total:\s*\$?([\d,]+\.?\d*)/gi },
-    { label: 'amount due', pattern: /amount due:\s*\$?([\d,]+\.?\d*)/gi },
-    { label: 'balance due', pattern: /balance due:\s*\$?([\d,]+\.?\d*)/gi },
-  ];
+  const totalLabels = ['grand total', 'total amount', 'total', 'gesamtbetrag', 'amount due', 'balance due'];
 
   // Try explicit patterns first, in priority order
-  for (const { pattern } of explicitTotalPatterns) {
+  for (const label of totalLabels) {
+    const pattern = new RegExp(`(?:^|[\\r\\n])[ \\t]*${label}[ \\t]*:?[ \\t]*[$€]?[ \\t]*([0-9]+(?:[.,][0-9]+)*)(?=[ \\t\\r\\n]|$)`, 'gi');
     const matches = Array.from(text.matchAll(pattern));
     if (matches.length > 0) {
       // Take the LAST match (typically the final total at bottom of document)
       const lastMatch = matches[matches.length - 1];
-      const amount = parseFloat(lastMatch[1].replace(/,/g, ''));
-      if (!isNaN(amount)) {
+      const rawAmount = lastMatch[1];
+      const normalizedAmount = /^\d{1,3}(?:\.\d{3})+,\d{2}$/.test(rawAmount) || /^\d+,\d{2}$/.test(rawAmount)
+        ? rawAmount.replace(/\./g, '').replace(',', '.')
+        : /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(rawAmount) ? rawAmount.replace(/,/g, '') : '';
+      const amount = Number(normalizedAmount);
+      if (normalizedAmount && Number.isFinite(amount)) {
         result.totalAmount = amount;
         break;
       }
@@ -624,8 +628,6 @@ export function calculateMatchConfidence(
     if (match) {
       signals.documentNumberMatch = true;
       score += 20;
-    } else if (docNumLower.includes(txnNumLower) || txnNumLower.includes(docNumLower)) {
-      score += 10;
     }
     fieldComparisons.push({
       fieldName: 'documentNumber',
@@ -736,27 +738,10 @@ export async function matchDocumentToTransactions(
   const bestMatch = results[0];
 
   // Check for multiple high-confidence candidates
-  // Auto-match requires confidence >= 90 with exactly one candidate at that level,
-  // or one uniquely identified transaction whose vendor, date and document number
-  // all agree. In the latter case an amount difference remains visible as a warning,
-  // but does not create review work when no other transaction is a better candidate.
+  // All four signals are required before a candidate can be automatically matched.
   // Ambiguous requires top candidate >= 60 (but not qualifying as auto-match).
   // No-match is below 60.
   const highConfidenceCount = results.filter(r => r.confidence >= 90).length;
-  const uniqueIdentityCandidates = results.filter(r =>
-    r.signals.vendorMatch && r.signals.dateMatch && r.signals.documentNumberMatch
-  );
-  const amountSignConflict =
-    docFields.totalAmount !== null &&
-    bestMatch.transaction.amount !== null &&
-    docFields.totalAmount !== 0 &&
-    bestMatch.transaction.amount !== 0 &&
-    Math.sign(docFields.totalAmount) !== Math.sign(bestMatch.transaction.amount) &&
-    !bestMatch.signals.amountMatch;
-  const uniqueIdentityMatch =
-    uniqueIdentityCandidates.length === 1 &&
-    uniqueIdentityCandidates[0].transaction.txnId === bestMatch.transaction.txnId &&
-    !amountSignConflict;
 
   // Build candidate details with field-level comparisons
   const plausibleResults = results
@@ -770,7 +755,9 @@ export async function matchDocumentToTransactions(
   }));
 
   if (
-    ((bestMatch.confidence >= 90 && highConfidenceCount === 1) || uniqueIdentityMatch) &&
+    bestMatch.confidence >= 90 && highConfidenceCount === 1 &&
+    bestMatch.signals.vendorMatch && bestMatch.signals.dateMatch &&
+    bestMatch.signals.documentNumberMatch && bestMatch.signals.amountMatch &&
     (allowClaimedTransactionMatch || !claimedTransactionIds.has(bestMatch.transaction.txnId))
   ) {
     return {

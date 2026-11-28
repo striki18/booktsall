@@ -6,10 +6,7 @@ import { ZevidtLogo } from '@/app/quickbooks/icons';
 import styles from './page.module.css';
 
 interface InboxInfo {
-  id: string;
-  realm_id: string;
-  token: string;
-  created_at: string;
+  available: true;
 }
 
 interface UploadedFile {

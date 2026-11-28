@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest } from 'next/server';
 
 const mocks = vi.hoisted(() => ({ from: vi.fn(), storageFrom: vi.fn(), upload: vi.fn(), remove: vi.fn(), insert: vi.fn() }));
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from: mocks.from, storage: { from: mocks.storageFrom } }) }));
 
-import { POST } from '@/app/api/inbox/[token]/route';
+import { GET, POST } from '@/app/api/inbox/[token]/route';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -26,6 +27,12 @@ function postFiles(files: File[]) {
 }
 
 describe('public inbox upload validation and storage cleanup', () => {
+  it('returns only link availability to the public page', async () => {
+    const response = await GET(new NextRequest('http://localhost/api/inbox/token'), { params: Promise.resolve({ token: 'token-1' }) });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ inbox: { available: true } });
+  });
   it('rejects MIME spoofing before any Storage upload', async () => {
     const spoofed = new File(['%PDF-1.7 sample'], 'receipt.pdf', { type: 'image/png' });
     const response = await postFiles([spoofed]);

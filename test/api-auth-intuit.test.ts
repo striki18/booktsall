@@ -5,6 +5,8 @@ const mocks = vi.hoisted(() => ({
   getStoredToken: vi.fn(),
   cookies: vi.fn(),
   membershipUpsert: vi.fn(),
+  tokenInsert: vi.fn(),
+  membershipLookup: vi.fn(),
   updateUserById: vi.fn(),
 }));
 
@@ -12,7 +14,7 @@ vi.mock('@/lib/auth', () => ({ requireUser: mocks.requireUser }));
 vi.mock('@/lib/quickbooks', () => ({ getStoredToken: mocks.getStoredToken }));
 vi.mock('@/lib/supabase-admin', () => ({
   supabaseAdmin: {
-    from: vi.fn(() => ({ upsert: mocks.membershipUpsert })),
+    from: vi.fn(() => ({ upsert: mocks.membershipUpsert, insert: mocks.tokenInsert, select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: mocks.membershipLookup }) }) }) })),
     auth: { admin: { updateUserById: mocks.updateUserById } },
   },
 }));
@@ -25,6 +27,8 @@ import { GET as tokenStatus } from '@/app/api/auth/intuit/token/route';
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.membershipUpsert.mockResolvedValue({ error: null });
+  mocks.tokenInsert.mockResolvedValue({ error: null });
+  mocks.membershipLookup.mockResolvedValue({ data: null, error: null });
   mocks.updateUserById.mockResolvedValue({ error: null });
 });
 
@@ -78,11 +82,14 @@ describe('QuickBooks OAuth and token-status routes', () => {
       process.env.INTUIT_REALM_ID = '9341458707866620';
       mocks.requireUser.mockResolvedValue({ id: 'user-1', app_metadata: { realm_id: 'realm-1', qbo_realm_ids: ['realm-1'] } });
       mocks.cookies.mockResolvedValue({ get: (name: string) => ({ value: name === 'intuit_oauth_state' ? 'state-ok' : 'verifier-ok' }) });
-      globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ access_token: 'access', refresh_token: 'refresh', expires_in: 3600 }) }) as typeof fetch;
+      globalThis.fetch = vi.fn()
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ access_token: 'access', refresh_token: 'refresh', expires_in: 3600 }) })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ CompanyInfo: { Id: '1' } }) }) as typeof fetch;
 
       const response = await oauthCallback(new Request('http://localhost/api/auth/intuit/callback?code=code&state=state-ok&realmId=9341458707866620'));
 
       expect(response.status).toBe(307);
+      expect(mocks.tokenInsert).toHaveBeenCalledOnce();
       expect(mocks.membershipUpsert).toHaveBeenCalledWith({ user_id: 'user-1', realm_id: '9341458707866620' }, { onConflict: 'user_id,realm_id' });
       expect(mocks.updateUserById).toHaveBeenCalledWith('user-1', {
         app_metadata: { realm_id: '9341458707866620', qbo_realm_ids: ['realm-1', '9341458707866620'] },
@@ -117,7 +124,7 @@ describe('QuickBooks OAuth and token-status routes', () => {
     }
   });
 
-  it('allows an explicitly consented additional company after the first guarded realm', async () => {
+  it.each([true, false])('requires verified consent for an additional company (%s)', async (verified) => {
     const originalClientId = process.env.INTUIT_CLIENT_ID;
     const originalClientSecret = process.env.INTUIT_CLIENT_SECRET;
     const originalRedirectUri = process.env.INTUIT_REDIRECT_URI;
@@ -130,14 +137,23 @@ describe('QuickBooks OAuth and token-status routes', () => {
       process.env.INTUIT_REALM_ID = 'initial-sandbox';
       mocks.requireUser.mockResolvedValue({ id: 'user-1', app_metadata: { realm_id: 'initial-sandbox', qbo_realm_ids: ['initial-sandbox'] } });
       mocks.cookies.mockResolvedValue({ get: (name: string) => ({ value: name === 'intuit_oauth_state' ? 'state-ok' : 'verifier-ok' }) });
-      globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ access_token: 'access', refresh_token: 'refresh', expires_in: 3600 }) }) as typeof fetch;
+      globalThis.fetch = vi.fn()
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ access_token: 'access', refresh_token: 'refresh', expires_in: 3600 }) })
+        .mockResolvedValueOnce({ ok: verified, json: async () => ({ CompanyInfo: { Id: '1' } }) }) as typeof fetch;
 
-      const response = await oauthCallback(new Request('http://localhost/api/auth/intuit/callback?code=code&state=state-ok&realmId=second-company'));
+      const response = await oauthCallback(new Request('http://localhost/api/auth/intuit/callback?code=code&state=state-ok&realmId=123456'));
+      if (!verified) {
+        expect(response.status).toBe(403);
+        expect(mocks.tokenInsert).not.toHaveBeenCalled();
+        expect(mocks.membershipUpsert).not.toHaveBeenCalled();
+        expect(mocks.updateUserById).not.toHaveBeenCalled();
+        return;
+      }
 
       expect(response.status).toBe(307);
-      expect(mocks.membershipUpsert).toHaveBeenCalledWith({ user_id: 'user-1', realm_id: 'second-company' }, { onConflict: 'user_id,realm_id' });
+      expect(mocks.membershipUpsert).toHaveBeenCalledWith({ user_id: 'user-1', realm_id: '123456' }, { onConflict: 'user_id,realm_id' });
       expect(mocks.updateUserById).toHaveBeenCalledWith('user-1', {
-        app_metadata: { realm_id: 'second-company', qbo_realm_ids: ['initial-sandbox', 'second-company'] },
+        app_metadata: { realm_id: '123456', qbo_realm_ids: ['initial-sandbox', '123456'] },
       });
     } finally {
       globalThis.fetch = originalFetch;

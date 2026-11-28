@@ -15,6 +15,9 @@ describe('CSV formula injection protection', () => {
   );
 
   it('keeps ordinary and CSV-escaped values intact', () => {
+    expect(escapeCsvValue(-125.5)).toBe('-125.5');
+    expect(escapeCsvValue('-125.5')).toBe('-125.5');
+    expect(escapeCsvValue('\ttext')).toBe("'\ttext");
     expect(escapeCsvValue('plain')).toBe('plain');
     expect(escapeCsvValue('a,b')).toBe('"a,b"');
   });
