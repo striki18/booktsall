@@ -6,6 +6,8 @@ import * as path from 'path';
 import * as os from 'os';
 import AdmZip from 'adm-zip';
 import { createHash } from 'node:crypto';
+import { PDFDocument } from 'pdf-lib';
+import { buildPackageSummary } from '../lib/package-summary';
 
 describe('generateZip', () => {
   let tempDir: string;
@@ -41,11 +43,16 @@ describe('generateZip', () => {
       { fileName: 'test2.txt', matchedDocumentId: 'doc_2', buffer: Buffer.from('Hello World 2') }
     ];
 
+    const summary = await buildPackageSummary({
+      companyId: testCompanyName, startDate: '2024-01-01', endDate: '2024-12-31', retrievedAt: '2025-01-01T00:00:00Z',
+      transactions: [{ txnId: '1', txnType: 'Bill' }, { txnId: '1', txnType: 'Invoice' }],
+      register: [{ qboTxnId: '1', txnType: 'Bill', registerState: 'MATCHED' }], failedDownloads: 0,
+    });
     const result = await generateZip(
       'TestCompany',
       '2024-01-01',
       '2024-12-31',
-      evidenceFiles
+      evidenceFiles, [], summary
     );
 
     expect(result).toBeTruthy();
@@ -64,6 +71,10 @@ describe('generateZip', () => {
     expect(entries).toContain('missing_documents.csv');
     expect(entries.some(e => e.startsWith('attachments/'))).toBe(true);
     expect(entries).toContain('package_manifest.json');
+    expect((await PDFDocument.load(zip.readFile('evidence_summary.pdf')!)).getPageCount()).toBe(1);
+    const appendix = zip.readAsText('missing_evidence_appendix.txt');
+    expect(appendix).toContain('MISSING  Invoice | QBO ID 1');
+    expect(appendix).not.toContain('MISSING  Bill');
     expect(JSON.parse(zip.readAsText('package_manifest.json')).status).toBe('complete');
     const verification = await verifyZip(result, testCompanyName, '2024-01-01', '2024-12-31');
     expect(verification).toMatchObject({ validArchive: true, packageManifestPresent: true, manifestReadable: true, manifestFilesPresent: true, manifestHashesValid: true, noUnexpectedFiles: true });

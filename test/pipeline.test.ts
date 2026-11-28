@@ -316,7 +316,7 @@ describe('pipeline.ts - generatePackage', () => {
       expect(generateZip).toHaveBeenCalledWith(companyId, startDate, endDate, expect.arrayContaining([
         expect.objectContaining({ matchedDocumentId: 'doc-primary' }),
         expect.objectContaining({ matchedDocumentId: 'doc-approved' }),
-      ]), expect.any(Array));
+      ]), expect.any(Array), expect.objectContaining({ cover: expect.any(Buffer), appendix: expect.any(Buffer) }));
       const csvRows = (generateAndSaveCsvs as any).mock.calls[0][0];
       expect(csvRows).toEqual(expect.arrayContaining([
         expect.objectContaining({ matchedDocumentId: 'doc-approved', humanApproved: true, reviewDecision: expect.objectContaining({ action: 'assign_transaction' }) }),
@@ -359,7 +359,7 @@ describe('pipeline.ts - generatePackage', () => {
       })]), companyId, startDate, endDate);
       expect(generateZip).toHaveBeenCalledWith(companyId, startDate, endDate, expect.arrayContaining([
         expect.objectContaining({ matchedDocumentId: 'doc-additional', fileName: 'approved-extra.pdf' }),
-      ]), expect.any(Array));
+      ]), expect.any(Array), expect.objectContaining({ cover: expect.any(Buffer), appendix: expect.any(Buffer) }));
     });
 
     it('should correctly sequence all stages (getRegisterEntries called twice)', async () => {
@@ -580,7 +580,7 @@ describe('pipeline.ts - generatePackage', () => {
       expect(result.success).toBe(true); // ZIP is available, but explicitly partial.
       expect(result.completionStatus).toBe('partial');
       expect(result.stats.failedDownloadCount).toBeGreaterThanOrEqual(1);
-      expect(generateZip).toHaveBeenCalledWith(companyId, startDate, endDate, expect.any(Array), expect.arrayContaining([expect.objectContaining({ source: 'quickbooks', referenceId: 'att_1', fileName: 'receipt.pdf', reason: 'download_failed' })]));
+      expect(generateZip).toHaveBeenCalledWith(companyId, startDate, endDate, expect.any(Array), expect.arrayContaining([expect.objectContaining({ source: 'quickbooks', referenceId: 'att_1', fileName: 'receipt.pdf', reason: 'download_failed' })]), expect.any(Object));
     });
 
     it('should handle empty file downloads from QuickBooks', async () => {
@@ -614,7 +614,7 @@ describe('pipeline.ts - generatePackage', () => {
       expect(result.success).toBe(true);
       expect(result.completionStatus).toBe('partial');
       expect(result.stats.failedDownloadCount).toBeGreaterThanOrEqual(1);
-      expect(generateZip).toHaveBeenCalledWith(companyId, startDate, endDate, expect.any(Array), expect.arrayContaining([expect.objectContaining({ source: 'quickbooks', referenceId: 'att_1', fileName: 'receipt.pdf', reason: 'empty_file' })]));
+      expect(generateZip).toHaveBeenCalledWith(companyId, startDate, endDate, expect.any(Array), expect.arrayContaining([expect.objectContaining({ source: 'quickbooks', referenceId: 'att_1', fileName: 'receipt.pdf', reason: 'empty_file' })]), expect.any(Object));
     });
   });
 
@@ -734,7 +734,7 @@ describe('pipeline.ts - generatePackage', () => {
       expect(result.success).toBe(true);
       expect(result.completionStatus).toBe('partial');
       expect(result.stats.failedDownloadCount).toBeGreaterThanOrEqual(1);
-      expect(generateZip).toHaveBeenCalledWith(companyId, startDate, endDate, expect.any(Array), expect.arrayContaining([expect.objectContaining({ source: 'client_upload', referenceId: 'doc_1', reason: 'source_not_found' })]));
+      expect(generateZip).toHaveBeenCalledWith(companyId, startDate, endDate, expect.any(Array), expect.arrayContaining([expect.objectContaining({ source: 'client_upload', referenceId: 'doc_1', reason: 'source_not_found' })]), expect.any(Object));
     });
 
     it('should clean up temporary directory after QBO attachment downloads', async () => {

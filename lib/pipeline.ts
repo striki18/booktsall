@@ -19,6 +19,7 @@ import { addApprovedEvidenceItemsToPackage } from './evidence-items-package';
 import { generateAndSaveCsvs, splitEvidenceRegister } from './output';
 
 import { generateZip, PackageDownloadFailure, verifyZip } from './zip';
+import { buildPackageSummary } from './package-summary';
 
 import { downloadDocument } from './document-extraction';
 
@@ -177,6 +178,7 @@ export async function generatePackage(
       );
     }
 
+    const retrievedAt = new Date().toISOString();
     const transactions = normalizeTransactionList(rawTransactions);
     stats.transactionCount = transactions.length;
 
@@ -587,12 +589,15 @@ export async function generatePackage(
     let zipPath: string;
 
     try {
+      const summary = await buildPackageSummary({ companyId, startDate, endDate, retrievedAt,
+        transactions, register: packageRegister, failedDownloads: downloadFailures.length });
       zipPath = await generateZip(
         companyId,
         startDate,
         endDate,
         successfulEvidenceFiles,
-        downloadFailures
+        downloadFailures,
+        summary,
       );
     } catch (e: any) {
       return handleFailure(

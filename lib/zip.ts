@@ -65,6 +65,7 @@ export async function generateZip(
   endDate: string,
   successfulEvidenceFiles: ClientEvidenceFile[] = [],
   failedDownloads: PackageDownloadFailure[] = [],
+  summary?: { cover: Buffer; appendix: Buffer },
 ): Promise<string> {
   const zipFilename = generateZipFilename(
     companyName,
@@ -187,6 +188,11 @@ export async function generateZip(
       const archivePath = `attachments/${zipName}`;
       archive.append(evidence.buffer, { name: archivePath });
       includedFiles.push({ evidenceRef: evidence.matchedDocumentId, path: archivePath, size: evidence.buffer.length, sha256: createHash('sha256').update(evidence.buffer).digest('hex') });
+    }
+
+    if (summary) {
+      archive.append(summary.cover, { name: 'evidence_summary.pdf' });
+      archive.append(summary.appendix, { name: 'missing_evidence_appendix.txt' });
     }
 
     archive.append(JSON.stringify({
@@ -421,6 +427,10 @@ export async function verifyZip(
   ]);
 
   const foundFiles = new Set(contents.map((c) => c.name));
+  if (foundFiles.has('evidence_summary.pdf') || foundFiles.has('missing_evidence_appendix.txt')) {
+    expectedFiles.add('evidence_summary.pdf');
+    expectedFiles.add('missing_evidence_appendix.txt');
+  }
 
   const missingExpected = [...expectedFiles].filter(
     (file) => !foundFiles.has(file)
