@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
+import { createStoredInboxToken, inboxLinkBuilder, resolveInboxToken } from '@/lib/inbox-link';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -23,6 +24,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const buildInboxLink = inboxLinkBuilder();
     // Get or create company inbox
     let { data: inbox, error: inboxError } = await supabaseAdmin
       .from('company_inboxes')
@@ -37,7 +39,7 @@ export async function POST(request: NextRequest) {
 
     if (!inbox) {
       // Create new inbox with a secure token
-      const token = crypto.randomUUID();
+      const token = createStoredInboxToken();
       const { data: newInbox, error: createError } = await supabaseAdmin
         .from('company_inboxes')
         .insert({ realm_id, token })
@@ -50,6 +52,9 @@ export async function POST(request: NextRequest) {
       }
       inbox = newInbox;
     }
+
+    const publicToken = resolveInboxToken(inbox.token);
+    const inboxLink = buildInboxLink(publicToken);
 
     // Create collection request
     const { data: newRequest, error: requestError } = await supabaseAdmin
@@ -67,13 +72,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to create collection request' }, { status: 500 });
     }
 
-    const inboxLink = `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/inbox/${inbox.token}`;
-
     return NextResponse.json({
       inbox: {
         id: inbox.id,
         realm_id: inbox.realm_id,
-        token: inbox.token,
+        token: publicToken,
         link: inboxLink,
       },
       request: {
@@ -118,13 +121,14 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ inbox: null });
     }
 
-    const inboxLink = `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/inbox/${inbox.token}`;
+    const publicToken = resolveInboxToken(inbox.token);
+    const inboxLink = inboxLinkBuilder()(publicToken);
 
     return NextResponse.json({
       inbox: {
         id: inbox.id,
         realm_id: inbox.realm_id,
-        token: inbox.token,
+        token: publicToken,
         link: inboxLink,
         created_at: inbox.created_at,
       },

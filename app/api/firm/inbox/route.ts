@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { randomBytes } from 'node:crypto';
 import { requireAuth } from '@/lib/auth';
+import { createStoredInboxToken, inboxLinkBuilder, resolveInboxToken } from '@/lib/inbox-link';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -81,10 +81,6 @@ function authFailure(error: unknown) {
   if (code === 'NO_REALM_ID' || code === 'FORBIDDEN') return NextResponse.json({ error: 'No authorized QuickBooks company is connected' }, { status: 403 });
   return null;
 }
-// Generate an unguessable token for the company inbox
-function generateToken(): string {
-  return randomBytes(32).toString('base64url');
-}
 
 export async function GET() {
   try {
@@ -156,11 +152,10 @@ export async function GET() {
           ?? presentTransactionByQboId(evidence?.candidate_qbo_txn_ids?.[0] ?? null),
       };
     });
-    const inboxLink = inbox
-      ? `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/inbox/${inbox.token}`
-      : null;
+    const publicToken = inbox ? resolveInboxToken(inbox.token) : null;
+    const inboxLink = publicToken ? inboxLinkBuilder()(publicToken) : null;
     return NextResponse.json({
-      inbox: inbox ? { id: inbox.id, realm_id: inbox.realm_id, token: inbox.token, link: inboxLink, created_at: inbox.created_at } : null,
+      inbox: inbox ? { id: inbox.id, realm_id: inbox.realm_id, token: publicToken, link: inboxLink, created_at: inbox.created_at } : null,
       requests: requests || [], documents: documentsWithEvidenceState,
     });
   } catch (error) {
@@ -173,6 +168,7 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   try {
     const { realmId: authorizedRealmId } = await requireAuth();
+    const buildInboxLink = inboxLinkBuilder();
 
     // Parse and validate JSON body
     let body: { realm_id?: string; transaction_ids?: string[] };
@@ -249,7 +245,7 @@ export async function POST(request: NextRequest) {
       inbox = existingInbox;
     } else {
       // Create new company inbox with unique token
-      const token = generateToken();
+      const token = createStoredInboxToken();
       const { data: newInbox, error: createInboxError } = await supabaseQuery('company_inboxes', {
         method: 'POST',
         body: { realm_id, token },
@@ -263,6 +259,9 @@ export async function POST(request: NextRequest) {
 
       inbox = newInbox;
     }
+
+    const publicToken = resolveInboxToken(inbox.token);
+    const inboxLink = buildInboxLink(publicToken);
 
     // Create collection request
     const { data: collectionRequest, error: requestError } = await supabaseQuery('collection_requests', {
@@ -280,13 +279,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to create collection request' }, { status: 500 });
     }
 
-    // Build the inbox link
-    const inboxLink = `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/inbox/${inbox.token}`;
-
     return NextResponse.json({
       collection_request_id: collectionRequest.id,
       company_inbox_id: inbox.id,
-      token: inbox.token,
+      token: publicToken,
       link: inboxLink,
     }, { status: 201 });
   } catch (error) {
@@ -299,7 +295,8 @@ export async function POST(request: NextRequest) {
 export async function PATCH() {
   try {
     const { realmId } = await requireAuth();
-    const token = generateToken();
+    const buildInboxLink = inboxLinkBuilder();
+    const token = createStoredInboxToken();
     const { data: inbox, error } = await supabaseQuery('company_inboxes', {
       method: 'PATCH',
       filter: { realm_id: realmId },
@@ -316,8 +313,9 @@ export async function PATCH() {
       return NextResponse.json({ error: 'Failed to rotate inbox link' }, { status: 500 });
     }
 
-    const inboxLink = `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/inbox/${inbox.token}`;
-    return NextResponse.json({ inbox, link: inboxLink }, { status: 200 });
+    const publicToken = resolveInboxToken(inbox.token);
+    const inboxLink = buildInboxLink(publicToken);
+    return NextResponse.json({ inbox: { ...inbox, token: publicToken }, link: inboxLink }, { status: 200 });
   } catch (error) {
     const response = authFailure(error);
     if (response) return response;

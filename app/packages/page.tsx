@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { WorkspaceHeader, useWordingMode } from '@/app/quickbooks/icons';
 
 type PackageHistoryItem = {
@@ -16,6 +16,8 @@ type PackageHistoryItem = {
   package_version?: number | null;
   previous_package_id?: string | null;
   error_summary?: string | null;
+  manifest?: { zipSha256?: string } | null;
+  signoff?: { signer_name: string; firm_name: string; signed_at: string; zip_sha256: string } | null;
 };
 
 export default function PackageHistoryPage() {
@@ -27,6 +29,50 @@ export default function PackageHistoryPage() {
   const [error, setError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkDownloading, setBulkDownloading] = useState(false);
+  const [verificationLink, setVerificationLink] = useState<{ id: string; url: string } | null>(null);
+  const [signingId, setSigningId] = useState<string | null>(null);
+  const [signingBusy, setSigningBusy] = useState(false);
+  const [signedPackages, setSignedPackages] = useState<Record<string, string>>({});
+
+  async function signPackage(event: FormEvent<HTMLFormElement>, item: PackageHistoryItem) {
+    event.preventDefault();
+    if (signingBusy || !item.manifest?.zipSha256) return;
+    const fields = new FormData(event.currentTarget);
+    setError(null);
+    setSigningBusy(true);
+    try {
+      const response = await fetch('/api/evidence/package/signoff', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: item.id, sha256: item.manifest.zipSha256,
+          name: fields.get('name'), firm: fields.get('firm'), confirmed: fields.get('confirmed') === 'on' }),
+      });
+      const result = await response.json();
+      if (!response.ok || typeof result.signedAt !== 'string') throw new Error(result.error || 'Could not save sign-off');
+      setSignedPackages(current => ({ ...current, [item.id]: result.signedAt }));
+      setSigningId(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not save sign-off');
+    } finally {
+      setSigningBusy(false);
+    }
+  }
+
+  async function prepareVerificationLink(id: string) {
+    setError(null);
+    setVerificationLink(null);
+    try {
+      const response = await fetch('/api/evidence/package/verification-link', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }),
+      });
+      const body = await response.json();
+      if (!response.ok || typeof body.path !== 'string' || !body.path.startsWith('/verify-package/')) {
+        throw new Error(body.error || 'Unable to create verification link');
+      }
+      setVerificationLink({ id, url: new URL(body.path, window.location.origin).href });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to create verification link');
+    }
+  }
 
   const loadHistory = useCallback(async () => {
     setLoading(true);
@@ -138,7 +184,19 @@ export default function PackageHistoryPage() {
                 {item.previous_package_id ? <p className="mt-1 text-xs text-[#5d6675]">Previous version: {item.previous_package_id}</p> : null}
                 {item.error_summary ? <p className="mt-2 text-sm text-amber-900">{item.error_summary}</p> : null}
               </div>
-              <button type="button" disabled={!canDownload(item) || downloadingId === item.id} onClick={() => void downloadPackage(item)} className="h-11 rounded-[9px] border border-[#d0d5dd] bg-white px-4 text-sm font-semibold text-[#344054] hover:border-[#3e6ae1] hover:text-[#3159c9] disabled:cursor-not-allowed disabled:opacity-50">{downloadingId === item.id ? 'Preparing…' : 'Download ZIP'}</button>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={!canDownload(item) || downloadingId === item.id} onClick={() => void downloadPackage(item)} className="h-11 rounded-[9px] border border-[#d0d5dd] bg-white px-4 text-sm font-semibold text-[#344054] hover:border-[#3e6ae1] hover:text-[#3159c9] disabled:cursor-not-allowed disabled:opacity-50">{downloadingId === item.id ? 'Preparing…' : 'Download ZIP'}</button>
+                {canDownload(item) && item.manifest?.zipSha256 ? <button type="button" onClick={() => void prepareVerificationLink(item.id)} className="h-11 rounded-[9px] border px-4 text-sm font-semibold">Get verification link</button> : null}
+                {canDownload(item) && item.manifest?.zipSha256 && !item.signoff && !signedPackages[item.id] ? <button type="button" disabled={signingBusy} onClick={() => setSigningId(current => current === item.id ? null : item.id)} className="h-11 rounded-[9px] border px-4 text-sm font-semibold">Sign off</button> : null}
+                {item.signoff ? <span className="self-center text-sm">Signed off by {item.signoff.signer_name} · {item.signoff.firm_name} · {new Date(item.signoff.signed_at).toLocaleDateString()}</span> : signedPackages[item.id] ? <span role="status" className="self-center text-sm">Signed off {new Date(signedPackages[item.id]).toLocaleDateString()}</span> : null}
+                {verificationLink?.id === item.id ? <input aria-label="Shareable verification link" readOnly value={verificationLink.url} onFocus={event => event.target.select()} className="w-full rounded border px-3 py-2 text-sm" /> : null}
+                {signingId === item.id ? <form onSubmit={event => void signPackage(event, item)} className="grid w-full gap-3 rounded border p-3 text-sm">
+                  <label>Signer name <input name="name" required maxLength={120} className="w-full rounded border px-2 py-1" /></label>
+                  <label>Firm or business <input name="firm" required maxLength={120} className="w-full rounded border px-2 py-1" /></label>
+                  <label><input name="confirmed" type="checkbox" required /> I reviewed this package version and its listed exceptions.</label>
+                  <button type="submit" disabled={signingBusy} className="rounded bg-[#3e6ae1] px-3 py-2 font-semibold text-white">{signingBusy ? 'Saving…' : 'Record sign-off'}</button>
+                </form> : null}
+              </div>
             </article>
           ))}
         </div>

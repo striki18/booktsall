@@ -1,3 +1,5 @@
+import { buildQboTransactionUrl } from './qbo-links';
+
 /**
  * CSV generation utilities for Phase 6.
  * Minimal implementation without external dependencies.
@@ -70,6 +72,8 @@ export function generateEvidenceRegisterCsv(registerEntries: any[]): string {
     { key: 'evidenceRole', header: 'Evidence Role' },
     { key: 'evidenceReviewStatus', header: 'Evidence Review Status' },
     { key: 'qboAttachmentStatus', header: 'QBO Attachment Status' },
+    { key: 'qboLink', header: 'QuickBooks Link' },
+    { key: 'matchProof', header: 'Match Signals' },
     { key: 'transactionId', header: 'Transaction ID' },
     { key: 'correctTransactionId', header: 'Correct Transaction ID' },
   ];
@@ -95,6 +99,13 @@ export function generateEvidenceRegisterCsv(registerEntries: any[]): string {
     evidenceRole: entry.evidenceRole ?? '',
     evidenceReviewStatus: entry.evidenceReviewStatus ?? '',
     qboAttachmentStatus: entry.qboAttachmentStatus ?? '',
+    qboLink: buildQboTransactionUrl(entry.qboTxnType ?? entry.txnType ?? null, String(entry.qboTxnId ?? entry.attachedQboTxnId ?? '')) ?? '',
+    matchProof: (Array.isArray(entry.matchFieldDetails) ? entry.matchFieldDetails : [])
+      .filter((candidate: { transactionId?: string }) => String(candidate?.transactionId ?? '') === String(entry.qboTxnId ?? entry.correctQboTxnId ?? ''))
+      .flatMap((candidate: { fieldComparisons?: Array<{ fieldName: string; match: boolean }> }) => candidate.fieldComparisons ?? [])
+      .filter((field: { fieldName: string; match: boolean }) => ['vendorName', 'totalAmount', 'documentDate', 'documentNumber'].includes(field.fieldName) && typeof field.match === 'boolean')
+      .map((field: { fieldName: string; match: boolean }) => `${field.fieldName}: ${field.match ? 'agrees' : 'differs or unavailable'}`)
+      .join(' | '),
     transactionId: entry.qboTxnId ?? entry.attachedQboTxnId ?? '',
     correctTransactionId: entry.correctQboTxnId ?? '',
   }));

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ requireAuth: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ requireAuth: mocks.requireAuth }));
 
+import { inboxTokenLookup } from '@/lib/inbox-link';
 import { GET, PATCH, POST } from '@/app/api/firm/inbox/route';
 
 function response(body: unknown) {
@@ -111,6 +112,29 @@ describe('firm inbox token rotation', () => {
     expect(String(url)).toContain('realm_id=eq.realm-1');
     expect(options.method).toBe('PATCH');
     expect(JSON.parse(options.body).token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  });
+
+  it('persists a verifier and returns a usable link when rotating a company inbox', async () => {
+    vi.stubEnv('ZEVIDT_INBOX_TOKEN_KEY', 'ab'.repeat(32));
+    try {
+      mocks.requireAuth.mockResolvedValue({ user: { id: 'u1' }, realmId: 'realm-1' });
+      const mockedFetch = vi.mocked(fetch);
+      let storedToken: string | undefined;
+      mockedFetch.mockImplementationOnce(async (_url, options) => {
+        storedToken = JSON.parse(String(options?.body)).token;
+        return response([{ id: 'inbox-1', realm_id: 'realm-1', token: storedToken }]);
+      });
+
+      const result = await PATCH();
+      const body = await result.json();
+      expect(result.status).toBe(200);
+      expect(body.inbox.token).not.toBe(storedToken);
+      expect(inboxTokenLookup(body.inbox.token)).toBe(storedToken);
+      expect(new URL(body.link).pathname).toBe('/inbox/' + body.inbox.token);
+      expect(JSON.stringify(body)).not.toContain(storedToken!);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('does not rotate a token for anonymous callers', async () => {

@@ -8,6 +8,7 @@ export interface EvidencePackageFile {
   folderName: string;
   fileName: string;
   buffer: Buffer;
+  uploadedAt?: string | null;
 }
 
 export interface EvidencePackageFailure {
@@ -39,7 +40,7 @@ export async function buildEvidencePackageZip(
 
   archive.pipe(output);
   const names = new Set<string>();
-  const manifestFiles: Array<{ documentId: string; path: string; size: number; sha256: string }> = [];
+  const manifestFiles: Array<{ documentId: string; path: string; size: number; sha256: string; source: string; sourceRecordedAt: string | null }> = [];
 
   for (const file of files) {
     const baseName = safeSegment(file.fileName.split(/[\\/]/).pop() ?? '', 'document');
@@ -61,7 +62,9 @@ export async function buildEvidencePackageZip(
     }
     names.add(archivePath);
     archive.append(file.buffer, { name: archivePath });
-    manifestFiles.push({ documentId: file.documentId, path: archivePath, size: file.buffer.length, sha256: createHash('sha256').update(file.buffer).digest('hex') });
+    manifestFiles.push({ documentId: file.documentId, path: archivePath, size: file.buffer.length,
+      sha256: createHash('sha256').update(file.buffer).digest('hex'), source: 'zevidt_evidence_request',
+      sourceRecordedAt: file.uploadedAt ?? null });
   }
 
   archive.append(JSON.stringify({

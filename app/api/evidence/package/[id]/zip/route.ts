@@ -1,4 +1,5 @@
 import { NextResponse, NextRequest } from 'next/server';
+import { createHash } from 'node:crypto';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { requireAuthContext } from '@/lib/auth';
 import { ownershipErrorStatus } from '@/lib/resource-access';
@@ -55,7 +56,7 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
 
   const { data: items, error: itemsError } = await context.supabase
     .from('evidence_package_items')
-    .select('document_id, folder_name, filename, storage_path')
+    .select('document_id, folder_name, filename, storage_path, document:evidence_documents(uploaded_at)')
     .eq('package_id', id);
   if (itemsError) {
     await context.supabase.from('generated_evidence_packages').update({ status: 'failed', error_summary: 'Package evidence could not be loaded' }).eq('id', packageRun.id).eq('realm_id', context.realmId);
@@ -75,6 +76,7 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
       folderName: item.folder_name,
       fileName: item.filename,
       buffer: Buffer.from(await data.arrayBuffer()),
+      uploadedAt: (Array.isArray(item.document) ? item.document[0] : item.document)?.uploaded_at ?? null,
     });
   }
 
@@ -104,7 +106,7 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
   const stats = { expectedAttachmentCount: files.length + failedFiles.length, includedFileCount: files.length, failedFileCount: failedFiles.length };
   const { error: finalizeError } = await context.supabase
     .from('generated_evidence_packages')
-    .update({ status, zip_path: zipPath, stats, manifest: verifiedManifest, error_summary: failedFiles.length > 0 ? 'One or more supporting documents could not be retrieved' : null })
+    .update({ status, zip_path: zipPath, stats, manifest: { ...verifiedManifest, zipSha256: createHash('sha256').update(zipBuffer).digest('hex') }, error_summary: failedFiles.length > 0 ? 'One or more supporting documents could not be retrieved' : null })
     .eq('id', packageRun.id)
     .eq('realm_id', context.realmId);
   if (finalizeError) return NextResponse.json({ error: 'ZIP stored but package history could not be finalized' }, { status: 500 });

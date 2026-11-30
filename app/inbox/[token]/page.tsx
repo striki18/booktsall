@@ -27,7 +27,7 @@ interface ClientQuestion {
   qbo_txn_amount: number | null;
   qbo_txn_doc_number: string | null;
   status: 'open' | 'answered';
-  messages: Array<{ id: string; author_role: 'firm' | 'client' | 'accountant'; body: string; created_at: string }>;
+  messages: Array<{ id: string; author_role: 'firm' | 'client' | 'accountant'; body: string; created_at: string; include_in_evidence_exceptions?: boolean; expected_evidence_date?: string | null }>;
 }
 
 export default function InboxPage({
@@ -47,6 +47,7 @@ export default function InboxPage({
   const [token, setToken] = useState<string | null>(null);
   const [questions, setQuestions] = useState<ClientQuestion[]>([]);
   const [questionReplies, setQuestionReplies] = useState<Record<string, string>>({});
+  const [exceptionDetails, setExceptionDetails] = useState<Record<string, { shared: boolean; date: string }>>({});
   const [questionSaving, setQuestionSaving] = useState<string | null>(null);
   const [questionNotice, setQuestionNotice] = useState<string | null>(null);
 
@@ -93,7 +94,7 @@ export default function InboxPage({
     setQuestionNotice(null);
     try {
       const response = await fetch(`/api/inbox/${resolvedTokenForRequest(token)}/questions`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ questionId, body }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ questionId, body, includeInPackage: exceptionDetails[questionId]?.shared ?? false, expectedDate: exceptionDetails[questionId]?.shared ? exceptionDetails[questionId].date || null : null }),
       });
       const saved = await response.json();
       if (!response.ok) throw new Error(saved.error || 'Unable to send reply');
@@ -101,6 +102,7 @@ export default function InboxPage({
         ...question, status: 'answered', messages: [...question.messages, { ...saved, created_at: new Date().toISOString() }],
       } : question));
       setQuestionReplies((current) => ({ ...current, [questionId]: '' }));
+      setExceptionDetails((current) => ({ ...current, [questionId]: { shared: false, date: '' } }));
       setQuestionNotice('Reply sent. Your team can see it in Zevidt.');
     } catch (replyError) {
       setQuestionNotice(replyError instanceof Error ? replyError.message : 'Unable to send reply');
@@ -223,11 +225,20 @@ export default function InboxPage({
                 <span>{[question.qbo_txn_date, question.qbo_txn_vendor, question.qbo_txn_amount == null ? null : question.qbo_txn_amount.toLocaleString()].filter(Boolean).join(' · ')}</span>
               </div>
               <p className={styles.questionPrompt}>{prompt?.body || 'Please provide more information about this transaction.'}</p>
-              {question.messages.filter((message) => message.author_role === 'client').map((message) => <p key={message.id} className={styles.previousReply}><strong>Your reply:</strong> {message.body}</p>)}
+              {question.messages.filter((message) => message.author_role === 'client').map((message) => <p key={message.id} className={styles.previousReply}><strong>Your reply:</strong> {message.body}{message.expected_evidence_date ? ' · Expected ' + message.expected_evidence_date : ''}</p>)}
               <label className={styles.replyField}>
                 <span>Your reply</span>
                 <textarea rows={3} maxLength={4000} value={questionReplies[question.id] || ''} onChange={(event) => setQuestionReplies((current) => ({ ...current, [question.id]: event.target.value }))} placeholder="Add the missing context here" />
               </label>
+              <label className={styles.replyField}>
+                <span><input type="checkbox" checked={exceptionDetails[question.id]?.shared ?? false}
+                  onChange={(event) => setExceptionDetails((current) => ({ ...current, [question.id]: { shared: event.target.checked, date: current[question.id]?.date ?? '' } }))} /> Include this explanation in the evidence package</span>
+              </label>
+              {exceptionDetails[question.id]?.shared ? <label className={styles.replyField}>
+                <span>Expected document date (optional)</span>
+                <input type="date" value={exceptionDetails[question.id]?.date ?? ''}
+                  onChange={(event) => setExceptionDetails((current) => ({ ...current, [question.id]: { shared: true, date: event.target.value } }))} />
+              </label> : null}
               <button type="button" className={styles.replyButton} disabled={questionSaving === question.id || !questionReplies[question.id]?.trim()} onClick={() => void submitQuestionReply(question.id)}>
                 {questionSaving === question.id ? 'Sending…' : 'Send reply'}
               </button>

@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-const mocks = vi.hoisted(() => ({ from: vi.fn(), storageFrom: vi.fn(), upload: vi.fn(), remove: vi.fn(), insert: vi.fn() }));
-vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from: mocks.from, storage: { from: mocks.storageFrom } }) }));
+const mocks = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), storageFrom: vi.fn(), upload: vi.fn(), remove: vi.fn(), insert: vi.fn() }));
+vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from: mocks.from, rpc: mocks.rpc, storage: { from: mocks.storageFrom } }) }));
 
 import { GET, POST } from '@/app/api/inbox/[token]/route';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.rpc.mockResolvedValue({ data: true, error: null });
   const inboxQuery: any = {};
   inboxQuery.select = vi.fn(() => inboxQuery);
   inboxQuery.eq = vi.fn(() => inboxQuery);
@@ -27,6 +28,13 @@ function postFiles(files: File[]) {
 }
 
 describe('public inbox upload validation and storage cleanup', () => {
+  it.each([[{ data: false, error: null }, 429], [{ data: null, error: {} }, 503]])('rejects uploads when the quota result is %j', async (quota, status) => {
+    mocks.rpc.mockResolvedValue(quota);
+    const response = await postFiles([]);
+    expect(response.status).toBe(status);
+    expect(mocks.rpc).toHaveBeenCalledWith('claim_public_inbox_upload', { p_realm_id: 'realm-1' });
+    expect(mocks.upload).not.toHaveBeenCalled();
+  });
   it('returns only link availability to the public page', async () => {
     const response = await GET(new NextRequest('http://localhost/api/inbox/token'), { params: Promise.resolve({ token: 'token-1' }) });
     expect(response.status).toBe(200);

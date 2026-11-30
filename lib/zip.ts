@@ -37,10 +37,12 @@ export function generateZipFilename(
   return `AuditPackage_${safeCompanyName}_${safeStartDate}_${safeEndDate}.zip`;
 }
 
-interface ClientEvidenceFile {
+export interface ClientEvidenceFile {
   matchedDocumentId: string;
   fileName: string;
   buffer: Buffer;
+  source?: 'zevidt_inbox' | 'quickbooks';
+  sourceRecordedAt?: string | null;
 }
 
 export interface PackageDownloadFailure {
@@ -154,7 +156,7 @@ export async function generateZip(
     }
 
     const usedNames = new Set<string>();
-    const includedFiles: Array<{ evidenceRef: string; path: string; size: number; sha256: string }> = [];
+    const includedFiles: Array<{ evidenceRef: string; path: string; size: number; sha256: string; source: string; sourceRecordedAt: string | null }> = [];
 
     for (const evidence of uniqueDocuments.values()) {
       const originalName = path.basename(evidence.fileName);
@@ -187,7 +189,9 @@ export async function generateZip(
 
       const archivePath = `attachments/${zipName}`;
       archive.append(evidence.buffer, { name: archivePath });
-      includedFiles.push({ evidenceRef: evidence.matchedDocumentId, path: archivePath, size: evidence.buffer.length, sha256: createHash('sha256').update(evidence.buffer).digest('hex') });
+      includedFiles.push({ evidenceRef: evidence.matchedDocumentId, path: archivePath, size: evidence.buffer.length,
+        sha256: createHash('sha256').update(evidence.buffer).digest('hex'), source: evidence.source ?? 'unknown',
+        sourceRecordedAt: evidence.sourceRecordedAt ?? null });
     }
 
     if (summary) {

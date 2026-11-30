@@ -1,5 +1,6 @@
 import { supabaseAdmin } from './supabase-admin';
 import { createPackageRun } from './package-runs';
+import { createHash } from 'node:crypto';
 
 export interface PersistedPipelinePackage {
   id: string;
@@ -56,7 +57,7 @@ export async function persistPipelinePackage(input: {
       status: input.status,
       zip_path: zipPath,
       stats: input.stats,
-      manifest: { schemaVersion: 1, status: input.status, attachmentCount: input.stats.successfulDownloadCount, failedFileCount: input.stats.failedDownloadCount },
+      manifest: { schemaVersion: 1, status: input.status, attachmentCount: input.stats.successfulDownloadCount, failedFileCount: input.stats.failedDownloadCount, zipSha256: createHash('sha256').update(input.zipBuffer).digest('hex') },
       error_summary: input.status === 'partial' ? 'One or more files could not be included' : null,
     })
     .eq('id', packageRun.id)

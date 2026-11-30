@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { PDFDocument } from 'pdf-lib';
 import { buildPackageSummary } from '../lib/package-summary';
 
-describe('generateZip', () => {
+describe('QuickBooks date-range ZIP generation', () => {
   let tempDir: string;
   let outputDir: string;
   const testCompanyName = 'TestCompany';
@@ -39,7 +39,7 @@ describe('generateZip', () => {
     fs.writeFileSync(path.join(actualOutputDir, 'missing_documents.csv'), 'id,name\n2,missing');
 
     const evidenceFiles = [
-      { fileName: 'test1.txt', matchedDocumentId: 'doc_1', buffer: Buffer.from('Hello World 1') },
+      { fileName: 'test1.txt', matchedDocumentId: 'doc_1', buffer: Buffer.from('Hello World 1'), source: 'zevidt_inbox' as const, sourceRecordedAt: '2024-01-03T00:00:00Z' },
       { fileName: 'test2.txt', matchedDocumentId: 'doc_2', buffer: Buffer.from('Hello World 2') }
     ];
 
@@ -47,6 +47,11 @@ describe('generateZip', () => {
       companyId: testCompanyName, startDate: '2024-01-01', endDate: '2024-12-31', retrievedAt: '2025-01-01T00:00:00Z',
       transactions: [{ txnId: '1', txnType: 'Bill' }, { txnId: '1', txnType: 'Invoice' }],
       register: [{ qboTxnId: '1', txnType: 'Bill', registerState: 'MATCHED' }], failedDownloads: 0,
+      clientExceptions: [
+        { transaction_type: 'Invoice', transaction_id: '1', explanation: 'Waiting for the supplier', expected_date: '2025-02-08' },
+        { transaction_type: 'Bill', transaction_id: '1', explanation: 'Already matched', expected_date: null },
+        { transaction_type: 'Invoice', transaction_id: '2', explanation: 'Outside the report period', expected_date: null },
+      ],
     });
     const result = await generateZip(
       'TestCompany',
@@ -75,7 +80,14 @@ describe('generateZip', () => {
     const appendix = zip.readAsText('missing_evidence_appendix.txt');
     expect(appendix).toContain('MISSING  Invoice | QBO ID 1');
     expect(appendix).not.toContain('MISSING  Bill');
+    expect(appendix).toContain('Client explanation: Waiting for the supplier | Expected date: 2025-02-08');
+    expect(appendix).not.toContain('Already matched');
+    expect(appendix).not.toContain('Outside the report period');
     expect(JSON.parse(zip.readAsText('package_manifest.json')).status).toBe('complete');
+    expect(JSON.parse(zip.readAsText('package_manifest.json')).includedFiles).toEqual(expect.arrayContaining([
+      expect.objectContaining({ evidenceRef: 'doc_1', source: 'zevidt_inbox', sourceRecordedAt: '2024-01-03T00:00:00Z' }),
+      expect.objectContaining({ evidenceRef: 'doc_2', source: 'unknown', sourceRecordedAt: null }),
+    ]));
     const verification = await verifyZip(result, testCompanyName, '2024-01-01', '2024-12-31');
     expect(verification).toMatchObject({ validArchive: true, packageManifestPresent: true, manifestReadable: true, manifestFilesPresent: true, manifestHashesValid: true, noUnexpectedFiles: true });
   });

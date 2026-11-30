@@ -1,3 +1,4 @@
+import { inboxTokenLookup } from '@/lib/inbox-link';
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { MAX_EVIDENCE_UPLOAD_FILES, safeEvidenceStorageFilename, validateEvidenceFile } from '@/lib/upload-validation';
@@ -17,7 +18,7 @@ export async function GET(
     const { data: inbox, error } = await supabaseAdmin
       .from('company_inboxes')
       .select('id')
-      .eq('token', token)
+      .eq('token', inboxTokenLookup(token))
       .single();
 
     if (error || !inbox) {
@@ -42,13 +43,16 @@ export async function POST(
     const { data: inbox, error: inboxError } = await supabaseAdmin
       .from('company_inboxes')
       .select('*')
-      .eq('token', token)
+      .eq('token', inboxTokenLookup(token))
       .single();
 
     if (inboxError || !inbox) {
       return NextResponse.json({ error: 'Inbox not found' }, { status: 404 });
     }
 
+    const quota = await supabaseAdmin.rpc('claim_public_inbox_upload', { p_realm_id: inbox.realm_id });
+    if (quota.error || typeof quota.data !== 'boolean') return NextResponse.json({ error: 'Upload temporarily unavailable' }, { status: 503 });
+    if (!quota.data) return NextResponse.json({ error: 'Upload limit reached. Try again later.' }, { status: 429, headers: { 'Retry-After': '600' } });
     const formData = await request.formData();
     const files = formData.getAll('files') as File[];
 

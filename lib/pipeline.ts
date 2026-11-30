@@ -18,8 +18,8 @@ import { addApprovedEvidenceItemsToPackage } from './evidence-items-package';
 
 import { generateAndSaveCsvs, splitEvidenceRegister } from './output';
 
-import { generateZip, PackageDownloadFailure, verifyZip } from './zip';
-import { buildPackageSummary } from './package-summary';
+import { generateZip, type ClientEvidenceFile, PackageDownloadFailure, verifyZip } from './zip';
+import { buildPackageSummary, type ClientEvidenceException } from './package-summary';
 
 import { downloadDocument } from './document-extraction';
 
@@ -314,19 +314,11 @@ export async function generatePackage(
       successfulCount: number;
       failedCount: number;
       failures: PackageDownloadFailure[];
-      successful: {
-        matchedDocumentId: string;
-        fileName: string;
-        buffer: Buffer;
-      }[];
+      successful: ClientEvidenceFile[];
     };
 
     try {
-      const successfulDownloads: {
-        matchedDocumentId: string;
-        fileName: string;
-        buffer: Buffer;
-      }[] = [];
+      const successfulDownloads: ClientEvidenceFile[] = [];
 
       let failedCount = 0;
       const clientFailures: PackageDownloadFailure[] = [];
@@ -337,7 +329,7 @@ export async function generatePackage(
         try {
           const { data: docRecord, error: docError } = await supabaseAdmin
             .from('inbox_documents')
-            .select('storage_path, filename')
+            .select('storage_path, filename, uploaded_at')
             .eq('realm_id', companyId)
             .eq('id', matchedDocumentId)
             .single();
@@ -366,6 +358,8 @@ export async function generatePackage(
             matchedDocumentId,
             fileName: docRecord.filename,
             buffer,
+            source: 'zevidt_inbox',
+            sourceRecordedAt: docRecord.uploaded_at ?? null,
           });
         } catch (docError: unknown) {
           const message =
@@ -465,6 +459,8 @@ export async function generatePackage(
                   matchedDocumentId: `qbo-${attachableId}`,
                   fileName: zipFileName,
                   buffer,
+                  source: 'quickbooks',
+                  sourceRecordedAt: attachables.find((attachment: { attachableId: unknown; createdAt?: string }) => String(attachment.attachableId ?? '') === String(attachableId))?.createdAt ?? null,
                 });
 
                 qboSuccessCount++;
@@ -507,7 +503,7 @@ export async function generatePackage(
         if (qboFailedDownloads.length > 0) {
           console.log('\n--- QBO-Side-Only Attachment Download Failures ---');
           for (const failure of qboFailedDownloads) {
-            console.log(`  Attachable ID: ${failure.referenceId} | Reason: ${failure.reason}`);
+            console.log(`  Attachment download failure: ${failure.reason}`);
           }
           console.log('----------------------------------------------------\n');
         }
@@ -589,8 +585,24 @@ export async function generatePackage(
     let zipPath: string;
 
     try {
+      const clientExceptions: ClientEvidenceException[] = [];
+      let clientExceptionsUnavailable = false;
+      const transactionIds = [...new Set(transactions.flatMap((transaction: { txnId?: string | number | null }) =>
+        transaction.txnId == null ? [] : [String(transaction.txnId)]))];
+      try {
+        for (let offset = 0; offset < transactionIds.length; offset += 100) {
+          const { data, error } = await supabaseAdmin.rpc('get_client_evidence_exceptions', {
+            p_realm_id: companyId, p_transaction_ids: transactionIds.slice(offset, offset + 100),
+          });
+          if (error) throw error;
+          clientExceptions.push(...(data ?? []));
+        }
+      } catch {
+        clientExceptions.length = 0;
+        clientExceptionsUnavailable = true;
+      }
       const summary = await buildPackageSummary({ companyId, startDate, endDate, retrievedAt,
-        transactions, register: packageRegister, failedDownloads: downloadFailures.length });
+        transactions, register: packageRegister, failedDownloads: downloadFailures.length, clientExceptions, clientExceptionsUnavailable });
       zipPath = await generateZip(
         companyId,
         startDate,
@@ -673,7 +685,6 @@ export async function generatePackage(
     console.log(`Failed Downloads: ${stats.failedDownloadCount}`);
     console.log(`ZIP Size: ${stats.zipSizeBytes} bytes`);
     console.log(`Total Runtime: ${stats.elapsedTimeMs}ms`);
-    console.log(`ZIP Path: ${zipPath}`);
     console.log('========================\n');
 
     return {

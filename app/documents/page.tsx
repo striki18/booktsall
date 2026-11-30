@@ -76,6 +76,12 @@ export default function DocumentsPage() {
   const [isUploading, setIsUploading] = useState(false);
   const [message, setMessage] = useState("");
 
+  const [clientLink, setClientLink] = useState<string | null>(null);
+  const [linkNotice, setLinkNotice] = useState("");
+  const [isRotatingLink, setIsRotatingLink] = useState(false);
+  const [confirmRotation, setConfirmRotation] = useState(false);
+  const rotationPending = useRef(false);
+
   const loadDocuments = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -83,6 +89,7 @@ export default function DocumentsPage() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Unable to load documents");
       setDocuments((body.documents ?? []).map(mapDocument));
+      if (!rotationPending.current) setClientLink(body.inbox?.link ?? null);
       setMessage("");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to load documents");
@@ -113,6 +120,37 @@ export default function DocumentsPage() {
     const availableIds = new Set(documents.map((document) => document.id));
     setSelectedIds((current) => new Set([...current].filter((id) => availableIds.has(id))));
   }, [documents]);
+
+  async function copyClientLink() {
+    if (!clientLink || rotationPending.current) return;
+    try {
+      await navigator.clipboard.writeText(clientLink);
+      setLinkNotice("Client upload link copied.");
+    } catch {
+      setLinkNotice("Couldn’t copy the link. Open it from Client requests.");
+    }
+  }
+
+  async function rotateClientLink() {
+    if (!clientLink || rotationPending.current || !confirmRotation) return;
+    setConfirmRotation(false);
+    rotationPending.current = true;
+    setIsRotatingLink(true);
+    setLinkNotice("");
+    try {
+      const response = await fetch("/api/firm/inbox", { method: "PATCH" });
+      const result = await response.json();
+      if (!response.ok || !result.link) throw new Error("Rotation could not be confirmed");
+      setClientLink(result.link);
+      setLinkNotice("Link rotated. Copy the new link to share it.");
+    } catch {
+      setClientLink(null);
+      setLinkNotice("Couldn’t confirm the rotation. Refresh Inbox before sharing a link.");
+    } finally {
+      rotationPending.current = false;
+      setIsRotatingLink(false);
+    }
+  }
 
   function browseFiles() { inputRef.current?.click(); }
 
@@ -252,6 +290,38 @@ export default function DocumentsPage() {
           </div>
         </header>
 
+        {clientLink || linkNotice ? (
+          <section aria-labelledby="client-upload-link-title" className="rounded-2xl border border-[#e4e7ec] bg-white px-5 py-4">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h2 id="client-upload-link-title" className="text-sm font-semibold text-[#101828]">Client upload link</h2>
+                <p className="mt-1 text-sm text-[#667085]">Clients can send documents and answer requests without signing in.</p>
+              </div>
+              {clientLink ? (
+                <div className="flex flex-wrap items-start gap-2">
+                  <button type="button" onClick={() => void copyClientLink()} disabled={isRotatingLink} className="h-10 rounded-[9px] border border-[#b8c6ea] px-4 text-sm font-semibold text-[#3159c9] hover:bg-[#f4f7ff] disabled:opacity-60">Copy link</button>
+                  <details className="relative">
+                    <summary className="cursor-pointer list-none rounded-[9px] px-4 py-2.5 text-sm font-semibold text-[#344054] hover:bg-[#f8f9fb]">Manage link</summary>
+                    <div className="mt-1 flex min-w-40 flex-col items-start gap-2 px-4 pb-2 text-sm">
+                      <a href="/firm/inbox" className="font-semibold text-[#3159c9] hover:underline">Client requests</a>
+                      <button type="button" onClick={() => setConfirmRotation(true)} disabled={isRotatingLink} className="font-semibold text-[#b42318] hover:underline disabled:opacity-60">{isRotatingLink ? "Rotating…" : "Rotate link"}</button>
+                    </div>
+                  </details>
+                </div>
+              ) : null}
+            </div>
+            {confirmRotation ? (
+              <div role="group" aria-label="Confirm link rotation" className="mt-3 rounded-xl border border-[#fecdca] bg-[#fffbfa] p-3 text-sm text-[#344054]">
+                <p>The current client upload link will stop working immediately.</p>
+                <div className="mt-2 flex flex-wrap gap-3">
+                  <button type="button" onClick={() => setConfirmRotation(false)} className="font-semibold hover:underline">Cancel</button>
+                  <button type="button" onClick={() => void rotateClientLink()} className="font-semibold text-[#b42318] hover:underline">Replace link</button>
+                </div>
+              </div>
+            ) : null}
+            {linkNotice ? <p role="status" className="mt-2 text-sm text-[#475467]">{linkNotice}</p> : null}
+          </section>
+        ) : null}
         <UploadDropzone inputRef={inputRef} isDragging={isDragging} onBrowse={browseFiles} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} onFileChange={handleFileChange} />
         {message ? <div role="status" className="rounded-xl border border-[#c8e8dc] bg-[#f0fbf6] px-4 py-3 text-sm font-medium text-[#087a55]">{message}</div> : null}
         <DocumentToolbar search={search} filter={filter} statusFilter={statusFilter} sort={sort} totalCount={documents.length} visibleCount={visibleDocuments.length} onSearchChange={setSearch} onFilterChange={setFilter} onStatusFilterChange={setStatusFilter} onSortChange={setSort} />

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 
 const mocks = vi.hoisted(() => ({
   upload: vi.fn(), remove: vi.fn(), from: vi.fn(), storageFrom: vi.fn(),
@@ -60,7 +61,9 @@ describe('shared package run persistence', () => {
     expect(result.status).toBe('partial');
     expect(result.zip_path).toBe(storagePath);
     expect(mocks.inserts[0]).toMatchObject({ source_type: 'qbo_period', status: 'generating', package_version: 1, previous_package_id: null });
-    expect(mocks.updates.at(-1)).toMatchObject({ status: 'partial', error_summary: 'One or more files could not be included' });
+    expect(mocks.updates.at(-1)).toMatchObject({ status: 'partial', error_summary: 'One or more files could not be included',
+      manifest: { zipSha256: createHash('sha256').update(buffer).digest('hex') },
+    });
   });
 
   it('links reruns to the prior package version without overwriting it', async () => {

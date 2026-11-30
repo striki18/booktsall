@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { cookies } from 'next/headers';
 import { requireUser } from '@/lib/auth';
+import { protectQboToken, qboTokenEncryptionKey } from '@/lib/qbo-token-protection';
 
 /**
  * Helper to exchange authorization code for tokens using PKCE.
@@ -81,6 +82,7 @@ export async function GET(request: Request) {
   }
 
   try {
+    const tokenKey = qboTokenEncryptionKey();
     const tokenData = await exchangeCode(code, codeVerifier, process.env.INTUIT_REDIRECT_URI!);
     if (typeof tokenData.access_token !== 'string' || !tokenData.access_token ||
         typeof tokenData.refresh_token !== 'string' || !tokenData.refresh_token ||
@@ -111,8 +113,8 @@ export async function GET(request: Request) {
     const tokenTable = supabaseAdmin.from('quickbooks_tokens');
     const tokenRow = {
         realm_id: realmId,
-        access_token: tokenData.access_token,
-        refresh_token: tokenData.refresh_token,
+        access_token: protectQboToken(tokenData.access_token, realmId, 'access_token', tokenKey),
+        refresh_token: protectQboToken(tokenData.refresh_token, realmId, 'refresh_token', tokenKey),
         expires_at: expiresAt,
     };
     // A new connection may create a realm, but only an existing member may replace its tokens.

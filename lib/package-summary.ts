@@ -3,11 +3,23 @@ import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 type Transaction = { txnId?: string | number | null; txnType?: string | null; date?: string | null; docNumber?: string | null; vendor?: string | null };
 type RegisterRow = { qboTxnId?: string | number | null; txnType?: string | null; registerState?: string };
 
+export type ClientEvidenceException = {
+  transaction_type: string;
+  transaction_id: string;
+  explanation: string;
+  expected_date: string | null;
+};
+
 export async function buildPackageSummary(input: {
   companyId: string; startDate: string; endDate: string; retrievedAt: string;
   transactions: Transaction[]; register: RegisterRow[]; failedDownloads: number;
+  clientExceptions?: ClientEvidenceException[];
+  clientExceptionsUnavailable?: boolean;
 }) {
   const key = (type: string | null | undefined, id: string | number) => `${type?.toLowerCase().replace(/\s+/g, '') ?? ''}:${id}`;
+  const clientExceptions = new Map((input.clientExceptions ?? []).map((entry) => [
+    key(entry.transaction_type, entry.transaction_id), entry,
+  ]));
   const states = new Map<string, Set<string>>();
   for (const entry of input.register) {
     if (entry.qboTxnId == null || !entry.registerState) continue;
@@ -31,7 +43,10 @@ export async function buildPackageSummary(input: {
     if (state !== 'MATCHED') {
       const label = [txn.date, txn.txnType, txn.docNumber, txn.vendor, txn.txnId == null ? 'ID unavailable' : `QBO ID ${txn.txnId}`]
         .filter(Boolean).join(' | ').replace(/[\r\n\t]/g, ' ');
-      exceptions.push(`${state}  ${label}\n  Client explanation: not included | Expected date: not included`);
+      const clientException = identity ? clientExceptions.get(identity) : undefined;
+      const explanation = clientException?.explanation.replace(/\s+/g, ' ').trim() || 'No shared explanation recorded';
+      const expectedDate = clientException?.expected_date || 'Not provided';
+      exceptions.push(`${state}  ${label}\n  Client explanation: ${explanation} | Expected date: ${expectedDate}`);
     }
   }
   const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
@@ -68,7 +83,9 @@ export async function buildPackageSummary(input: {
       'ZEVIDT | MISSING EVIDENCE AND TRANSACTION EXCEPTIONS',
       `Period: ${input.startDate} to ${input.endDate}`,
       '',
-      'Client explanations and expected dates are not collected in this export.',
+      input.clientExceptionsUnavailable
+        ? 'Shared client explanations could not be loaded for this package.'
+        : 'Only client replies explicitly shared for evidence packages are included.',
       'See evidence_register.csv for document-level reviews and the manifest for download failures.',
       '',
       ...(exceptions.length ? exceptions : ['No transaction-level exceptions recorded.']),

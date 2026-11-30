@@ -2,6 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { escapeCsvValue, generateCsv, generateEvidenceRegisterCsv } from '../lib/csv';
 
 describe('CSV formula injection protection', () => {
+  it('exports only the relevant match signals and a QuickBooks link', () => {
+    const csv = generateEvidenceRegisterCsv([{ qboTxnId: '12', qboTxnType: 'Bill', matchFieldDetails: [
+      { transactionId: '12', fieldComparisons: [{ fieldName: 'totalAmount', match: true, documentValue: 'private-value' }] },
+      { transactionId: '99', fieldComparisons: [{ fieldName: 'vendorName', match: true }] },
+    ] }]);
+    expect(csv).toContain('https://app.qbo.intuit.com/app/transaction/Bill?txnId=12');
+    expect(csv).toContain('totalAmount: agrees');
+    expect(csv).not.toContain('private-value');
+    expect(csv).not.toContain('vendorName: agrees');
+  });
   it('retains both the actual wrong attachment target and the correct transaction reference', () => {
     const csv = generateEvidenceRegisterCsv([{ qboTxnId: null, attachedQboTxnId: '12', correctQboTxnId: '9', registerState: 'WRONG_MATCHED' }]);
     expect(csv.split('\n')[0]).toContain('Transaction ID,Correct Transaction ID');

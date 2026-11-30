@@ -5,6 +5,7 @@
 import { supabaseAdmin } from './supabase-admin';
 import { withApiRetry, withDownloadRetry } from './retry';
 import { withRetry, DOWNLOAD_RETRY_CONFIG, sleep } from './retry';
+import { protectQboToken, qboTokenEncryptionKey, unprotectQboToken } from './qbo-token-protection';
 
 let memoryCache: any = null;
 
@@ -46,7 +47,13 @@ export async function getStoredToken(realmId?: string) {
       .limit(1);
     query = query.eq('realm_id', realmId);
     const { data, error } = await query.single();
-    if (!error && data) return data;
+    if (!error && data) {
+      const key = qboTokenEncryptionKey();
+      return { ...data,
+        access_token: unprotectQboToken(data.access_token, realmId, 'access_token', key),
+        refresh_token: unprotectQboToken(data.refresh_token, realmId, 'refresh_token', key),
+      };
+    }
   }
   // Fallback to in‑memory cache (useful for local dev without Supabase).
   // For in-memory cache, if realmId is provided, check if it matches
@@ -67,10 +74,11 @@ export async function storeToken(tokenData: any, realmId: string) {
     : new Date(Date.now() + Number(tokenData.expires_in) * 1000).toISOString();
 
   if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+    const key = qboTokenEncryptionKey();
     const { error } = await supabaseAdmin.from('quickbooks_tokens').upsert([{
       realm_id: realmId,
-      access_token: tokenData.access_token,
-      refresh_token: tokenData.refresh_token,
+      access_token: protectQboToken(tokenData.access_token, realmId, 'access_token', key),
+      refresh_token: protectQboToken(tokenData.refresh_token, realmId, 'refresh_token', key),
       expires_at: expiresAt,
     }], { onConflict: 'realm_id' });
     if (error) throw error;
@@ -82,6 +90,7 @@ export async function storeToken(tokenData: any, realmId: string) {
 
 /** Refresh the access token using the stored refresh token. */
 export async function refreshAccessToken(refreshToken: string, realmId: string) {
+  qboTokenEncryptionKey();
   const tokenUrl = 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer';
   const basicAuth = Buffer.from(
     `${process.env.INTUIT_CLIENT_ID}:${process.env.INTUIT_CLIENT_SECRET}`
@@ -124,8 +133,8 @@ export async function refreshAccessToken(refreshToken: string, realmId: string) 
     ...DOWNLOAD_RETRY_CONFIG,
     maxRetries: 3,
     waitMs: 5000,
-    onRetry: (attempt, error) => {
-      console.log(`[QuickBooks Token Refresh] Retry attempt ${attempt}/3: ${error.message}`);
+    onRetry: (attempt) => {
+      console.log(`[QuickBooks Token Refresh] Retry attempt ${attempt}/3`);
     },
   });
 }
@@ -294,7 +303,6 @@ export async function getTransactionReport(startDate: string, endDate: string, r
   // Instead, query the Invoice entity directly, which provides transaction data.
   const query = `SELECT * FROM Invoice WHERE TxnDate >= '${startDate}' AND TxnDate <= '${endDate}'`;
   const queryUrl = `${sandboxDomain}/v3/company/${realmId}/query?query=${encodeURIComponent(query)}`;
-  console.log('  Invoice query request URL:', queryUrl);
   const res = await fetch(queryUrl, {
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -808,6 +816,7 @@ export function normalizeAttachables(raw: any): any[] {
   const normalized: any[] = [];
   for (const a of attachables) {
     const refs = a?.AttachableRef ?? [];
+    const createdAt = a?.MetaData?.CreateTime;
     // If there are no references, create a single orphaned entry.
     if (!Array.isArray(refs) || refs.length === 0) {
       normalized.push({
@@ -818,6 +827,7 @@ export function normalizeAttachables(raw: any): any[] {
         entityType: null,
         entityId: null,
         orphaned: true,
+        ...(typeof createdAt === 'string' && Number.isFinite(Date.parse(createdAt)) ? { createdAt } : {}),
       });
       continue;
     }
@@ -833,6 +843,7 @@ export function normalizeAttachables(raw: any): any[] {
         entityType: entityRef?.type ?? null,
         entityId: entityRef?.value ?? null,
         orphaned: false,
+        ...(typeof createdAt === 'string' && Number.isFinite(Date.parse(createdAt)) ? { createdAt } : {}),
       });
     }
   }

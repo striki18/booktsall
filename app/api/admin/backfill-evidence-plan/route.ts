@@ -11,7 +11,10 @@ import { requireAuthContext } from '@/lib/auth';
  */
 export async function POST() {
   try {
-    const { realmId, supabase } = await requireAuthContext();
+    const { realmId, supabase, user } = await requireAuthContext();
+    if (user.app_metadata?.zevidt_evidence_backfill_admin !== true) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
     // 1️⃣ Load all engagements
     const { data: engagementsRaw, error: engErr } = await supabase
       .from('audit_engagements')

@@ -1,36 +1,32 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Zevidt
 
-## Getting Started
+Zevidt helps bookkeeping firms and businesses collect documents, match them to QuickBooks Online transactions, review exceptions, and issue versioned evidence packages.
 
-First, run the development server:
+## Local development
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+Use Windows PowerShell and an isolated Zevidt development environment. See `.env.example` for configuration names. Supply credentials through the approved isolated configuration and use the authorized QuickBooks sandbox and Supabase development project.
+
+```powershell
+npm.cmd ci
+npm.cmd run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [the local workspace](http://localhost:3000/login). Sign in before connecting QuickBooks. The public client inbox is accessed through a company-specific upload link.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```powershell
+npm.cmd test
+npx.cmd tsc --noEmit
+npm.cmd run build
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Local tests cover matching, review, authorization, and package assembly. Sandbox integration checks are documented separately in `docs/ZEVIDT_EVIDENCE_ACCEPTANCE_MATRIX.md`.
 
-## Learn More
+## Deployment prerequisites
 
-To learn more about Next.js, take a look at the following resources:
+The public inbox quota and package sign-off require the forward migrations `20261114001600_limit_public_inbox_uploads.sql` and `20261114001700_add_package_signoffs.sql` on the intended Zevidt database before deploying these routes. Package History reads the sign-off table when loading packages. Production also requires an HTTPS `NEXT_PUBLIC_APP_URL` and a stable, private `ZEVIDT_QBO_TOKEN_KEY`. Existing QuickBooks tokens can be read during rollout and are encrypted when saved with the key configured.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Package verification
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+New package versions record the SHA-256 hash of the final ZIP. Configure `ZEVIDT_PACKAGE_VERIFY_KEY` as a stable, randomly generated 32-byte key written as 64 hexadecimal characters in the server environment. Keep the key private. Changing it invalidates previously issued verification links.
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+From Package History, request a verification link and share it separately from the ZIP. The recipient can select the ZIP in their browser to compare it with the signed hash. Older packages generated before hash recording have no verification link. A byte match confirms file integrity. The recipient still evaluates the evidence and accounting.

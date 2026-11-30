@@ -27,6 +27,10 @@ node_modules/
 *.pem
 
 # debug
+*.log
+/*_dump.txt
+/verify-package/
+/$null
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -35,6 +39,7 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 .env.local
+!.env.example
 
 # vercel
 .vercel

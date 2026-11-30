@@ -26,7 +26,7 @@ export async function GET() {
 
     const { data: packageRuns, error: packageError } = await supabase
       .from('generated_evidence_packages')
-      .select('id, realm_id, source_type, engagement_id, status, created_at, zip_path, filename, start_date, end_date, stats, manifest, error_summary, package_version, previous_package_id')
+      .select('id, realm_id, source_type, engagement_id, status, created_at, zip_path, filename, start_date, end_date, stats, manifest, error_summary, package_version, previous_package_id, signoff:evidence_package_signoffs(signer_name,firm_name,signed_at,zip_sha256)')
       .eq('realm_id', realmId)
       .order('created_at', { ascending: false });
     if (packageError) throw packageError;

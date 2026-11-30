@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@supabase/supabase-js', () => ({
   createClient: vi.fn(() => ({
     from: mocks.from,
+    rpc: vi.fn(async () => ({ data: true, error: null })),
     storage: { from: vi.fn(() => ({ upload: mocks.upload })) },
   })),
 }));
