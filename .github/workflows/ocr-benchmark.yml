@@ -68,18 +68,20 @@ jobs:
             $r = Invoke-WebRequest "$base/recognize" -Method Post -Headers ($headers + @{'x-booktsall-ocr-engine'=$engine}) -InFile (Join-Path $fixtureDir $file) -ContentType $type -SkipHttpErrorCheck -TimeoutSec 180
             [pscustomobject]@{engine=$engine; fixture=$file; status=[int]$r.StatusCode; ms=$clock.ElapsedMilliseconds; text=($r.Content | ConvertFrom-Json).text}
           }
+          $startup = [Diagnostics.Stopwatch]::StartNew()
           docker run -d --name booktsall-ocr -p 127.0.0.1:8788:8788 -e ZEVIDT_OCR_SERVICE_KEY booktsall-ocr | Out-Null
-          $cold = Wait-Healthy
+          Wait-Healthy | Out-Null
+          $cold = $startup.ElapsedMilliseconds
           $results = @()
-          foreach ($engine in 'paddleocr','doctr','tesseract') {
+          foreach ($engine in 'PaddleOCR','docTR','Tesseract') {
             $r = Invoke-Ocr $engine invoice.png
             $results += $r
-            if ($r.status -ne 200 -or $r.text -notmatch '12345' -or $r.text -notmatch '125[.,]50' -or $r.text -notmatch '2026') { throw "Invoice recognition failed for $engine" }
+            if ($r.status -ne 200 -or $r.text -notmatch '12345' -or $r.text -notmatch '125[.,]50' -or $r.text -notmatch '2026') { throw "Invoice recognition failed for $engine (HTTP $($r.status)): $($r.text)" }
             docker exec booktsall-ocr cat /sys/fs/cgroup/memory.peak /sys/fs/cgroup/cpu.stat
           }
           foreach ($file in 'receipt.jpg','rotated.png','degraded.jpg','scan.pdf','multipage.pdf','blank.png') {
             $documentMatched = $false
-            foreach ($engine in 'paddleocr','doctr','tesseract') {
+            foreach ($engine in 'PaddleOCR','docTR','Tesseract') {
               $r = Invoke-Ocr $engine $file
               $results += $r
               if ($r.status -eq 200 -and $r.text -match '12345') { $documentMatched = $true; break }
@@ -88,9 +90,11 @@ jobs:
             if ($file -eq 'blank.png' -and $documentMatched) { throw 'Blank document unexpectedly matched' }
             if ($file -in 'receipt.jpg','scan.pdf','multipage.pdf' -and -not $documentMatched) { throw "No engine recognized $file" }
           }
+          $restart = [Diagnostics.Stopwatch]::StartNew()
           docker restart booktsall-ocr | Out-Null
-          $warm = Wait-Healthy
-          $r = Invoke-Ocr tesseract invoice.png
+          Wait-Healthy | Out-Null
+          $warm = $restart.ElapsedMilliseconds
+          $r = Invoke-Ocr Tesseract invoice.png
           if ($r.status -ne 200 -or $r.text -notmatch '12345') { throw 'Post-restart recognition failed' }
           $results += $r
           [pscustomobject]@{coldHealthMs=$cold; restartHealthMs=$warm; results=$results} |
