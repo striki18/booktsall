@@ -1,0 +1,102 @@
+name: Linux OCR benchmark
+on:
+  workflow_dispatch:
+  push:
+    branches: [ocr-linux-benchmark]
+    paths: [.github/workflows/ocr-benchmark.yml, 'scripts/ocr/**', 'lib/local-ocr-engines.ts']
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build OCR image
+        run: |
+          docker build -f scripts/ocr/Dockerfile -t booktsall-ocr .
+          docker image inspect booktsall-ocr --format 'Image bytes={{.Size}}'
+          docker run --rm booktsall-ocr sh -c 'du -sk /home/booktsall/models /usr/local/lib/python3.12/site-packages /srv/booktsall/node_modules'
+      - name: Measure OCR runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $key = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+          $env:ZEVIDT_OCR_SERVICE_KEY = $key
+          $base = 'http://127.0.0.1:8788'
+          $headers = @{Authorization = "Bearer $key"}
+          $fixtureDir = Join-Path $PWD ocr-fixtures
+          New-Item -ItemType Directory -Path $fixtureDir | Out-Null
+          @"
+          from PIL import Image, ImageDraw, ImageFont, ImageFilter
+          from pathlib import Path
+          root = Path('/fixtures')
+          page = Image.new('RGB', (1100, 800), 'white')
+          draw = ImageDraw.Draw(page)
+          font = ImageFont.load_default(size=46)
+          for index, row in enumerate(('SAMPLE SUPPLY COMPANY', 'INVOICE 12345', 'DATE 2026-02-09', 'TOTAL 125.50')):
+              draw.text((65, 80 + 100 * index), row, fill='black', font=font)
+          page.save(root / 'invoice.png')
+          page.rotate(3, expand=True, fillcolor='white').save(root / 'receipt.jpg', quality=75)
+          page.rotate(8, expand=True, fillcolor='white').save(root / 'rotated.png')
+          page.filter(ImageFilter.GaussianBlur(1.3)).save(root / 'degraded.jpg', quality=35)
+          page.save(root / 'scan.pdf')
+          page.save(root / 'multipage.pdf', save_all=True, append_images=[page])
+          Image.new('RGB', page.size, 'white').save(root / 'blank.png')
+          "@ | docker run --rm -i --user 0 -v "${fixtureDir}:/fixtures" booktsall-ocr python -
+          function Wait-Healthy {
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            for ($i = 0; $i -lt 60; $i++) {
+              try {
+                $r = Invoke-RestMethod "$base/healthz" -TimeoutSec 2
+                if ($r.status -eq 'up') { return $clock.ElapsedMilliseconds }
+              } catch {}
+              Start-Sleep -Milliseconds 250
+            }
+            throw 'OCR worker did not become healthy'
+          }
+          function Invoke-Ocr($engine, $file) {
+            $type = switch -Wildcard ($file) {
+              '*.pdf' { 'application/pdf' }
+              '*.jpg' { 'image/jpeg' }
+              default { 'image/png' }
+            }
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $r = Invoke-WebRequest "$base/recognize" -Method Post -Headers ($headers + @{'x-booktsall-ocr-engine'=$engine}) -InFile (Join-Path $fixtureDir $file) -ContentType $type -SkipHttpErrorCheck -TimeoutSec 180
+            [pscustomobject]@{engine=$engine; fixture=$file; status=[int]$r.StatusCode; ms=$clock.ElapsedMilliseconds; text=($r.Content | ConvertFrom-Json).text}
+          }
+          docker run -d --name booktsall-ocr -p 127.0.0.1:8788:8788 -e ZEVIDT_OCR_SERVICE_KEY booktsall-ocr | Out-Null
+          $cold = Wait-Healthy
+          $results = @()
+          foreach ($engine in 'paddleocr','doctr','tesseract') {
+            $r = Invoke-Ocr $engine invoice.png
+            $results += $r
+            if ($r.status -ne 200 -or $r.text -notmatch '12345' -or $r.text -notmatch '125[.,]50' -or $r.text -notmatch '2026') { throw "Invoice recognition failed for $engine" }
+            docker exec booktsall-ocr cat /sys/fs/cgroup/memory.peak /sys/fs/cgroup/cpu.stat
+          }
+          foreach ($file in 'receipt.jpg','rotated.png','degraded.jpg','scan.pdf','multipage.pdf','blank.png') {
+            $documentMatched = $false
+            foreach ($engine in 'paddleocr','doctr','tesseract') {
+              $r = Invoke-Ocr $engine $file
+              $results += $r
+              if ($r.status -eq 200 -and $r.text -match '12345') { $documentMatched = $true; break }
+              if ($file -eq 'blank.png' -and "$($r.text)".Trim()) { throw 'Blank document returned text' }
+            }
+            if ($file -eq 'blank.png' -and $documentMatched) { throw 'Blank document unexpectedly matched' }
+            if ($file -in 'receipt.jpg','scan.pdf','multipage.pdf' -and -not $documentMatched) { throw "No engine recognized $file" }
+          }
+          docker restart booktsall-ocr | Out-Null
+          $warm = Wait-Healthy
+          $r = Invoke-Ocr tesseract invoice.png
+          if ($r.status -ne 200 -or $r.text -notmatch '12345') { throw 'Post-restart recognition failed' }
+          $results += $r
+          [pscustomobject]@{coldHealthMs=$cold; restartHealthMs=$warm; results=$results} |
+            ConvertTo-Json -Depth 4 | Set-Content ocr-benchmark.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ocr-benchmark
+          path: ocr-benchmark.json
+          retention-days: 7

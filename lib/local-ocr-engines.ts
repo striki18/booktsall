@@ -156,5 +156,34 @@ export function createLocalOcrEngines(options: LocalOcrOptions = {}): OcrEngine[
     throw new Error('ZEVIDT_OCR_ORDER cannot contain duplicate engines');
   }
 
+  const env = options.env ?? process.env;
+  const workerUrl = env.ZEVIDT_OCR_SERVICE_URL;
+  const workerKey = env.ZEVIDT_OCR_SERVICE_KEY;
+  if (workerUrl || workerKey) {
+    if (!workerUrl || !workerKey || !/^[a-f0-9]{64}$/i.test(workerKey)) {
+      throw new Error('Set both ZEVIDT_OCR_SERVICE_URL and ZEVIDT_OCR_SERVICE_KEY');
+    }
+    const origin = new URL(workerUrl);
+    const localTest = origin.protocol === 'http:' && origin.hostname === '127.0.0.1' && env.NODE_ENV !== 'production';
+    if ((!localTest && origin.protocol !== 'https:') || origin.username || origin.password ||
+        origin.pathname !== '/' || origin.search || origin.hash) throw new Error('Invalid OCR service origin');
+    return requested.map((name) => ({
+      name,
+      async recognize(input) {
+        const response = await fetch(new URL('/recognize', origin), {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${workerKey}`, 'Content-Type': input.contentType, 'X-Booktsall-OCR-Engine': name },
+          body: new Uint8Array(input.buffer),
+          redirect: 'error',
+          signal: AbortSignal.timeout(135_000),
+          cache: 'no-store',
+        });
+        if (!response.ok) throw new Error(`OCR worker failed with HTTP ${response.status}`);
+        const result = await response.json();
+        if (typeof result.text !== 'string') throw new Error('Invalid OCR worker response');
+        return result.text;
+      },
+    }));
+  }
   return requested.map((name) => createEngine(name as LocalOcrName, options));
 }
