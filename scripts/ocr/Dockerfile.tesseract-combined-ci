@@ -1,0 +1,11 @@
+FROM node:24-bookworm-slim AS app-build
+WORKDIR /srv/booktsall
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+# This target builds synthetic CI only. The .invalid origin cannot contact a real project.
+RUN NEXT_PUBLIC_SUPABASE_URL=https://combined-ci.invalid NEXT_PUBLIC_SUPABASE_ANON_KEY=ci-only SUPABASE_SERVICE_ROLE_KEY=ci-only NEXT_PUBLIC_APP_URL=http://localhost:3000 NEXT_TELEMETRY_DISABLED=1 npm run build
+
+FROM booktsall-tesseract:ci
+COPY --from=app-build /srv/booktsall/.next /srv/booktsall/.next
+COPY --from=app-build /srv/booktsall/public /srv/booktsall/public

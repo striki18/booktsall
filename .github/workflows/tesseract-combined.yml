@@ -1,0 +1,101 @@
+name: Tesseract combined resource smoke
+on:
+  push:
+    branches: [ocr-tesseract-feasibility]
+    paths: [.github/workflows/tesseract-combined.yml, scripts/ocr/Dockerfile.tesseract-combined-ci]
+permissions:
+  contents: read
+jobs:
+  limits:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build complete Next.js app and lightweight OCR processes
+        run: |
+          docker build -f scripts/ocr/Dockerfile.tesseract -t booktsall-tesseract:ci .
+          docker build -f scripts/ocr/Dockerfile.tesseract-combined-ci -t booktsall-combined:ci .
+          docker image inspect booktsall-tesseract:ci booktsall-combined:ci --format 'image_bytes={{.Size}}'
+          docker run --rm booktsall-combined:ci sh -ec 'command -v tesseract; command -v pdftoppm; ! command -v python; ! command -v python3'
+          python3 -m venv "$RUNNER_TEMP/fixtures-python"
+          "$RUNNER_TEMP/fixtures-python/bin/pip" install pillow==13.0.0
+          "$RUNNER_TEMP/fixtures-python/bin/python" scripts/ocr/tesseract-feasibility-fixtures.py "$PWD/fixtures"
+      - name: Test Next and OCR under shared cgroup limits
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures, json, os, secrets, subprocess, time
+          from pathlib import Path
+          from urllib.request import Request, urlopen
+
+          def docker(*args, **kwargs):
+              return subprocess.check_output(['docker', *args], **kwargs).decode().strip()
+
+          secret = secrets.token_hex(32)
+          env = dict(os.environ, ZEVIDT_OCR_SERVICE_KEY=secret)
+          result = []
+          fixtures = json.loads(Path('fixtures/manifest.json').read_text())
+          cases = [next(f for f in fixtures if f['category'] == category) for category in ['scan','multipage','receipt']]
+
+          def status(url):
+              with urlopen(url, timeout=8) as response:
+                  return response.status
+
+          def recognition(fixture):
+              filename = fixture['filename']
+              headers = {'Authorization':'Bearer ' + secret, 'X-Booktsall-OCR-Engine':'Tesseract',
+                  'Content-Type':'application/pdf' if filename.endswith('.pdf') else 'image/png'}
+              request = Request('http://127.0.0.1:8788/recognize',data=Path('fixtures',filename).read_bytes(),headers=headers)
+              start = time.monotonic()
+              with urlopen(request, timeout=130) as response:
+                  text = json.load(response)['text']
+                  return {'fixture':filename,'seconds':time.monotonic()-start,'referenceRecognized':fixture['expected']['documentNumber'] in text if fixture['expected']['documentNumber'] else bool(text.strip())}
+
+          for budget in ('512m','1g','2g','4g'):
+              name = 'booktsall-combined-' + budget
+              row = {'budget':budget}
+              start = time.monotonic()
+              try:
+                  docker('run','-d','--name',name,'--cpus','2','--memory',budget,'--memory-swap',budget,
+                         '-p','127.0.0.1:3000:3000','-p','127.0.0.1:8788:8788','-e','ZEVIDT_OCR_SERVICE_KEY',
+                         '-e','NEXT_PUBLIC_SUPABASE_URL=https://combined-ci.invalid',
+                         '-e','NEXT_PUBLIC_SUPABASE_ANON_KEY=ci-only','-e','SUPABASE_SERVICE_ROLE_KEY=ci-only',
+                         'booktsall-combined:ci',env=env)
+                  docker('exec','-d',name,'node','node_modules/next/dist/bin/next','start','-H','0.0.0.0')
+                  for attempt in range(24):
+                      try:
+                          if status('http://127.0.0.1:3000/login') == 200 and status('http://127.0.0.1:8788/healthz') == 200:
+                              break
+                      except OSError:
+                          time.sleep(.5)
+                  else:
+                      raise RuntimeError('Services did not become healthy')
+                  row['startupSeconds'] = time.monotonic()-start
+                  row['idleBytes'] = int(docker('exec',name,'cat','/sys/fs/cgroup/memory.current'))
+                  with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                      scan = pool.submit(lambda: [recognition(case) for case in cases])
+                      web_start = time.monotonic()
+                      statuses = [status('http://127.0.0.1:3000/login') for _ in range(8)]
+                      row['loginSeconds'] = time.monotonic()-web_start
+                      row['recognition'] = scan.result()
+                  row['peakBytes'] = int(docker('exec',name,'cat','/sys/fs/cgroup/memory.peak'))
+                  row['cpuUsec'] = int(docker('exec',name,'cat','/sys/fs/cgroup/cpu.stat').splitlines()[0].split()[1])
+                  row['passed'] = all(code == 200 for code in statuses) and all(r['referenceRecognized'] for r in row['recognition'])
+              except (OSError,RuntimeError,subprocess.CalledProcessError) as error:
+                  row['error'] = type(error).__name__
+                  row['passed'] = False
+              finally:
+                  subprocess.run(['docker','rm','-f',name],check=False)
+              result.append(row)
+          print(json.dumps(result,indent=2))
+          Path('combined-results.json').write_text(json.dumps(result,indent=2))
+          if not result[-1]['passed']:
+              raise SystemExit('4 GiB baseline failed')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tesseract-resource-smoke
+          path: combined-results.json
+          retention-days: 7

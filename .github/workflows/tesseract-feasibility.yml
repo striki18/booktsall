@@ -2,6 +2,7 @@ name: Tesseract feasibility
 on:
   push:
     branches: [ocr-tesseract-feasibility]
+    paths: [scripts/ocr/tesseract-feasibility-fixtures.py, scripts/ocr/tesseract-feasibility.mjs, scripts/ocr/Dockerfile.tesseract]
 permissions:
   contents: read
 jobs:
