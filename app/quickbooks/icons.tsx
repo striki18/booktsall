@@ -4,7 +4,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { supabaseBrowser } from '@/lib/supabase-browser';
 import { CompanySwitcher } from './company-switcher';
 
@@ -26,33 +26,38 @@ export function ZevidtLogo({ inverse = false, compact = false }: { inverse?: boo
   );
 }
 
-export function useWordingMode() {
-  const [wording, setWording] = useState<WordingMode>('general');
+const wordingKey = 'zevidt:wording';
+const wordingEvent = 'zevidt:wording-change';
 
-  useEffect(() => {
-    const saved = window.localStorage.getItem('zevidt:wording');
-    if (saved === 'finance' || saved === 'general') setWording(saved);
-    const syncWording = (event: Event) => {
-      const value = (event as CustomEvent<WordingMode>).detail;
-      if (value === 'finance' || value === 'general') setWording(value);
-    };
-    const syncStorage = (event: StorageEvent) => {
-      if (event.key === 'zevidt:wording' && (event.newValue === 'finance' || event.newValue === 'general')) {
-        setWording(event.newValue);
-      }
-    };
-    window.addEventListener('zevidt:wording-change', syncWording);
-    window.addEventListener('storage', syncStorage);
-    return () => {
-      window.removeEventListener('zevidt:wording-change', syncWording);
-      window.removeEventListener('storage', syncStorage);
-    };
-  }, []);
+function readWording(): WordingMode {
+  return window.localStorage.getItem(wordingKey) === 'finance' ? 'finance' : 'general';
+}
+
+function serverWording(): WordingMode {
+  return 'general';
+}
+
+function subscribeToWording(onChange: () => void) {
+  function syncStorage(event: StorageEvent) {
+    if (event.key === wordingKey && (event.newValue === 'finance' || event.newValue === 'general')) {
+      onChange();
+    }
+  }
+
+  window.addEventListener(wordingEvent, onChange);
+  window.addEventListener('storage', syncStorage);
+  return () => {
+    window.removeEventListener(wordingEvent, onChange);
+    window.removeEventListener('storage', syncStorage);
+  };
+}
+
+export function useWordingMode() {
+  const wording = useSyncExternalStore(subscribeToWording, readWording, serverWording);
 
   function chooseWording(value: WordingMode) {
-    setWording(value);
-    window.localStorage.setItem('zevidt:wording', value);
-    window.dispatchEvent(new CustomEvent('zevidt:wording-change', { detail: value }));
+    window.localStorage.setItem(wordingKey, value);
+    window.dispatchEvent(new CustomEvent(wordingEvent, { detail: value }));
   }
 
   return { wording, setWording: chooseWording };
