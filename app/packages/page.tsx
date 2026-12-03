@@ -74,23 +74,33 @@ export default function PackageHistoryPage() {
     }
   }
 
-  const loadHistory = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await fetch('/api/evidence/history');
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || 'Unable to load package history');
-      if (!Array.isArray(body)) throw new Error('Package history response was invalid');
-      setPackages(body);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to load package history');
-    } finally {
-      setLoading(false);
-    }
+  const loadHistory = useCallback((signal?: AbortSignal) => {
+    return fetch('/api/evidence/history', { signal })
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || 'Unable to load package history');
+        if (!Array.isArray(body)) throw new Error('Package history response was invalid');
+        if (!signal?.aborted) setPackages(body);
+      })
+      .catch((cause: unknown) => {
+        if (!signal?.aborted) setError(cause instanceof Error ? cause.message : 'Unable to load package history');
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoading(false);
+      });
   }, []);
 
-  useEffect(() => { void loadHistory(); }, [loadHistory]);
+  useEffect(() => {
+    const request = new AbortController();
+    void loadHistory(request.signal);
+    return () => request.abort();
+  }, [loadHistory]);
+
+  function refreshHistory() {
+    setLoading(true);
+    setError(null);
+    void loadHistory();
+  }
 
   async function downloadPackage(item: PackageHistoryItem) {
     setDownloadingId(item.id);
@@ -161,7 +171,7 @@ export default function PackageHistoryPage() {
             <h1 className="mt-3 text-3xl font-semibold">{financeMode ? 'Evidence package history' : 'Past reports and packages'}</h1>
             <p className="mt-3 text-base leading-7 text-[#667085]">{financeMode ? 'Find a past package, check what it contains, and download it again.' : 'Open a past report, see what went into it, or download it again.'}</p>
           </div>
-          <div className="flex flex-wrap gap-2"><button type="button" onClick={() => window.location.assign('/quickbooks?section=generate')} className="h-11 rounded-[9px] bg-[#3e6ae1] px-5 font-semibold text-white shadow-[0_4px_12px_rgba(62,106,225,.18)] hover:-translate-y-px hover:bg-[#2f56c7]">Create package</button><button type="button" onClick={() => void loadHistory()} disabled={loading} className="h-11 rounded-[9px] border border-[#d0d5dd] bg-white px-4 font-semibold text-[#344054] hover:border-[#98a2b3] disabled:opacity-60">{loading ? 'Loading…' : 'Refresh'}</button></div>
+          <div className="flex flex-wrap gap-2"><button type="button" onClick={() => window.location.assign('/quickbooks?section=generate')} className="h-11 rounded-[9px] bg-[#3e6ae1] px-5 font-semibold text-white shadow-[0_4px_12px_rgba(62,106,225,.18)] hover:-translate-y-px hover:bg-[#2f56c7]">Create package</button><button type="button" onClick={refreshHistory} disabled={loading} className="h-11 rounded-[9px] border border-[#d0d5dd] bg-white px-4 font-semibold text-[#344054] hover:border-[#98a2b3] disabled:opacity-60">{loading ? 'Loading…' : 'Refresh'}</button></div>
         </header>
 
         {error ? <p role="alert" className="mb-4 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p> : null}
@@ -173,7 +183,7 @@ export default function PackageHistoryPage() {
         <div className="grid gap-3">
           {packages.map(item => (
             <article key={item.id} className="flex flex-wrap items-center justify-between gap-5 rounded-2xl border border-[#e4e7ec] bg-white p-6 shadow-[0_1px_3px_rgba(16,24,40,.04)] transition hover:border-[#cbd5ed] hover:shadow-[0_12px_28px_rgba(16,24,40,.07)]">
-              <input type="checkbox" checked={selectedIds.has(item.id)} onChange={() => setSelectedIds((current) => { const next = new Set(current); next.has(item.id) ? next.delete(item.id) : next.add(item.id); return next; })} aria-label={`Select ${item.filename || 'evidence package'}`} className="h-4 w-4 accent-[#3e6ae1]" />
+              <input type="checkbox" checked={selectedIds.has(item.id)} onChange={() => setSelectedIds((current) => { const next = new Set(current); if (next.has(item.id)) next.delete(item.id); else next.add(item.id); return next; })} aria-label={`Select ${item.filename || 'evidence package'}`} className="h-4 w-4 accent-[#3e6ae1]" />
               <div className="min-w-64 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="font-semibold">{item.filename || (item.engagement_id ? `Engagement package ${item.engagement_id}` : 'Evidence package')}</h2>
