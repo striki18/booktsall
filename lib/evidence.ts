@@ -6,6 +6,30 @@
  * joined view of the audit data.
  */
 
+interface EvidenceTransaction {
+  txnId: string | null;
+  txnType: string | null;
+  date: string | null;
+  vendor: string | null;
+  amount: number | null;
+  docNumber: string | null;
+}
+
+interface EvidenceAttachment {
+  attachableId: string | null;
+  fileName: string | null;
+  fileSize: number | null;
+  downloadUrl: string | null;
+  entityType: string | null;
+  entityId: string | null;
+  orphaned: boolean;
+}
+
+type EvidenceRegisterRow = EvidenceTransaction & EvidenceAttachment & {
+  hasAttachment: boolean;
+  unmatched?: boolean;
+};
+
 /**
  * Build an evidence register from normalized transactions and attachables.
  *
@@ -20,9 +44,9 @@
  * @returns Array of joined records.
  */
 export function buildEvidenceRegister(
-  transactions: any[],
-  attachables: any[]
-): any[] {
+  transactions: EvidenceTransaction[],
+  attachables: EvidenceAttachment[]
+): EvidenceRegisterRow[] {
   // ---------------------------------------------------------------------
   // Phase 4B – Matching logic
   // ---------------------------------------------------------------------
@@ -39,8 +63,8 @@ export function buildEvidenceRegister(
   //    silently dropped from the register.
   // ---------------------------------------------------------------------
 
-  const attachMap: Record<string, any[]> = {};
-  const orphaned: any[] = [];
+  const attachMap: Record<string, EvidenceAttachment[]> = {};
+  const orphaned: EvidenceAttachment[] = [];
 
   for (const a of attachables) {
     if (a.orphaned) {
@@ -53,7 +77,7 @@ export function buildEvidenceRegister(
     attachMap[key].push(a);
   }
 
-  const register: any[] = [];
+  const register: EvidenceRegisterRow[] = [];
 
   // Track which attachables were successfully matched to a transaction.
   // Use a Set of attachableId strings for O(1) lookup.

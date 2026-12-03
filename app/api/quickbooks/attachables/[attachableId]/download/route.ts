@@ -96,10 +96,11 @@ export async function GET(
         'cache-control': 'private, no-store',
       },
     });
-  } catch (e: any) {
+  } catch (e) {
+    const message = e instanceof Error ? e.message : undefined;
     console.error('Download endpoint error');
-    const status = e.message === 'UNAUTHORIZED' ? 401 : e.message === 'NO_REALM_ID' || e.message === 'FORBIDDEN' ? 403 : 500;
-    if (status !== 500) return NextResponse.json({ error: e.message }, { status });
+    const status = message === 'UNAUTHORIZED' ? 401 : message === 'NO_REALM_ID' || message === 'FORBIDDEN' ? 403 : 500;
+    if (status !== 500) return NextResponse.json({ error: message }, { status });
     const { attachableId } = await params;
     return NextResponse.json({
       success: false,

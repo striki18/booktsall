@@ -55,7 +55,7 @@ export async function GET(request: Request) {
 
     // data may be null if no rows
     return NextResponse.json(data ?? []);
-  } catch (e: any) {
+  } catch (e) {
     const authStatus = ownershipErrorStatus(e);
     if (authStatus) return NextResponse.json({ error: authStatus === 401 ? 'Authentication required' : authStatus === 403 ? 'Forbidden' : 'Ownership check failed' }, { status: authStatus });
     console.error('Unexpected error in evidence request GET');
@@ -177,7 +177,7 @@ export async function POST(request: Request) {
     // supabase returns an array; return the first element
     const result = Array.isArray(insertData) ? insertData[0] : insertData;
     return NextResponse.json(result);
-  } catch (e: any) {
+  } catch (e) {
     const authStatus = ownershipErrorStatus(e);
     if (authStatus) return NextResponse.json({ error: authStatus === 401 ? 'Authentication required' : authStatus === 403 ? 'Forbidden' : 'Ownership check failed' }, { status: authStatus });
     console.error('Unexpected error in evidence request POST');

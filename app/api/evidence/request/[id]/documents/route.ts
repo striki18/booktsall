@@ -21,8 +21,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
   }
 
+  let ownershipContext: Awaited<ReturnType<typeof requireOwnedEvidenceRequest>>;
   try {
-    var ownershipContext = await requireOwnedEvidenceRequest(id);
+    ownershipContext = await requireOwnedEvidenceRequest(id);
   } catch (error) {
     const status = ownershipErrorStatus(error);
     return NextResponse.json({ error: status === 401 ? 'Authentication required' : status === 403 ? 'Forbidden' : 'Ownership check failed' }, { status: status ?? 500 });

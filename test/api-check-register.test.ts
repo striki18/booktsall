@@ -9,70 +9,25 @@
  */
 
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 
-// Mock dependencies at module boundaries
-vi.mock('@/lib/auth', () => ({
-  requireAuth: vi.fn(),
-  getCurrentUser: vi.fn(),
-  getUserRealmId: vi.fn(),
-  getServerAuth: vi.fn(),
-}));
+const mocks = vi.hoisted(() => ({ requireAuth: vi.fn(), from: vi.fn() }));
 
-vi.mock('@/lib/supabase-admin', () => ({
-  supabaseAdmin: {
-    from: vi.fn(() => ({
-      select: vi.fn(() => ({
-        eq: vi.fn(),
-      })),
-    })),
-  },
-}));
+vi.mock('@/lib/auth', () => ({ requireAuth: mocks.requireAuth }));
+vi.mock('@/lib/supabase-admin', () => ({ supabaseAdmin: { from: mocks.from } }));
 
-vi.mock('next/server', () => ({
-  NextRequest: vi.fn(),
-  NextResponse: {
-    json: vi.fn((body: any, init?: any) => ({ body, init })),
-  },
-}));
-
-import { requireAuth } from '@/lib/auth';
-import { supabaseAdmin } from '@/lib/supabase-admin';
-import { NextResponse as MockNextResponse } from 'next/server';
-
-// Import the route handler dynamically
-let routeModule: any;
+let routeModule: typeof import('@/app/api/check-register/route');
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  
-  // Reset NextResponse.json mock
-  (MockNextResponse.json as any).mockImplementation((body: any, init?: any) => ({
-    body,
-    init: init || {},
-    status: init?.status || 200,
-    json: async () => body,
-  }));
-
-  // Import the route module fresh
   vi.resetModules();
   routeModule = await import('@/app/api/check-register/route');
 });
 
-afterEach(() => {
-  vi.resetAllMocks();
-});
+afterEach(() => vi.resetAllMocks());
 
-const createMockRequest = (searchParams: Record<string, string> = {}) => {
-  const params = new URLSearchParams(searchParams);
-  const mockRequest = {
-    method: 'GET',
-    nextUrl: {
-      searchParams: params,
-    },
-  };
-  return mockRequest;
-};
+const createMockRequest = (searchParams: Record<string, string> = {}) =>
+  new NextRequest('http://localhost/api/check-register?' + new URLSearchParams(searchParams));
 
 describe('app/api/check-register/route.ts - GET', () => {
   const mockUser = { id: 'user_123' };
@@ -80,7 +35,7 @@ describe('app/api/check-register/route.ts - GET', () => {
 
   describe('Authentication and Authorization', () => {
     it('should return 401 when unauthenticated', async () => {
-      (requireAuth as any).mockRejectedValue(new Error('UNAUTHORIZED'));
+      mocks.requireAuth.mockRejectedValue(new Error('UNAUTHORIZED'));
 
       const request = createMockRequest();
       const response = await routeModule.GET(request);
@@ -91,7 +46,7 @@ describe('app/api/check-register/route.ts - GET', () => {
     });
 
     it('should return 400 when no realm ID', async () => {
-      (requireAuth as any).mockRejectedValue(new Error('NO_REALM_ID'));
+      mocks.requireAuth.mockRejectedValue(new Error('NO_REALM_ID'));
 
       const request = createMockRequest();
       const response = await routeModule.GET(request);
@@ -102,7 +57,7 @@ describe('app/api/check-register/route.ts - GET', () => {
     });
 
     it('should return 403 when forbidden (different realm)', async () => {
-      (requireAuth as any).mockRejectedValue(new Error('FORBIDDEN'));
+      mocks.requireAuth.mockRejectedValue(new Error('FORBIDDEN'));
 
       const request = createMockRequest();
       const response = await routeModule.GET(request);
@@ -113,7 +68,7 @@ describe('app/api/check-register/route.ts - GET', () => {
     });
 
     it('should return 403 when requested realmId differs from user realmId', async () => {
-      (requireAuth as any).mockResolvedValue({ user: mockUser, realmId: mockRealmId });
+      mocks.requireAuth.mockResolvedValue({ user: mockUser, realmId: mockRealmId });
 
       const request = createMockRequest({ realmId: 'different_realm' });
       const response = await routeModule.GET(request);
@@ -126,7 +81,7 @@ describe('app/api/check-register/route.ts - GET', () => {
 
   describe('Missing Realm', () => {
     it('should return 400 when no realmId in session and no query param', async () => {
-      (requireAuth as any).mockResolvedValue({ user: mockUser, realmId: null });
+      mocks.requireAuth.mockResolvedValue({ user: mockUser, realmId: null });
 
       const request = createMockRequest();
       const response = await routeModule.GET(request);
@@ -137,7 +92,7 @@ describe('app/api/check-register/route.ts - GET', () => {
     });
 
     it('should return 403 when session has no realmId but query param provided (cannot access other realm)', async () => {
-      (requireAuth as any).mockResolvedValue({ user: mockUser, realmId: null });
+      mocks.requireAuth.mockResolvedValue({ user: mockUser, realmId: null });
       
       const request = createMockRequest({ realmId: 'param_realm' });
       const response = await routeModule.GET(request);
@@ -150,7 +105,7 @@ describe('app/api/check-register/route.ts - GET', () => {
 
   describe('Realm Authorization', () => {
     beforeEach(() => {
-      (requireAuth as any).mockResolvedValue({ user: mockUser, realmId: mockRealmId });
+      mocks.requireAuth.mockResolvedValue({ user: mockUser, realmId: mockRealmId });
     });
 
     it('should allow access when realmId matches user realm', async () => {
@@ -162,7 +117,7 @@ describe('app/api/check-register/route.ts - GET', () => {
       const mockEq = vi.fn().mockResolvedValue({ data: mockData, error: null });
       const mockSelect = vi.fn().mockReturnValue({ eq: mockEq });
       const mockFrom = vi.fn().mockReturnValue({ select: mockSelect });
-      (supabaseAdmin.from as any).mockImplementation(mockFrom);
+      mocks.from.mockImplementation(mockFrom);
 
       const request = createMockRequest({ realmId: mockRealmId });
       const response = await routeModule.GET(request);
@@ -176,7 +131,7 @@ describe('app/api/check-register/route.ts - GET', () => {
 
   describe('Successful Response', () => {
     beforeEach(() => {
-      (requireAuth as any).mockResolvedValue({ user: mockUser, realmId: mockRealmId });
+      mocks.requireAuth.mockResolvedValue({ user: mockUser, realmId: mockRealmId });
     });
 
     it('should return 200 with register statistics', async () => {
@@ -189,7 +144,7 @@ describe('app/api/check-register/route.ts - GET', () => {
       const mockEq = vi.fn().mockResolvedValue({ data: mockData, error: null });
       const mockSelect = vi.fn().mockReturnValue({ eq: mockEq });
       const mockFrom = vi.fn().mockReturnValue({ select: mockSelect });
-      (supabaseAdmin.from as any).mockImplementation(mockFrom);
+      mocks.from.mockImplementation(mockFrom);
 
       const request = createMockRequest({ realmId: mockRealmId });
       const response = await routeModule.GET(request);
@@ -207,7 +162,7 @@ describe('app/api/check-register/route.ts - GET', () => {
       const mockEq = vi.fn().mockResolvedValue({ data: [], error: null });
       const mockSelect = vi.fn().mockReturnValue({ eq: mockEq });
       const mockFrom = vi.fn().mockReturnValue({ select: mockSelect });
-      (supabaseAdmin.from as any).mockImplementation(mockFrom);
+      mocks.from.mockImplementation(mockFrom);
 
       const request = createMockRequest({ realmId: mockRealmId });
       const response = await routeModule.GET(request);
@@ -228,7 +183,7 @@ describe('app/api/check-register/route.ts - GET', () => {
       const mockEq = vi.fn().mockResolvedValue({ data: mockData, error: null });
       const mockSelect = vi.fn().mockReturnValue({ eq: mockEq });
       const mockFrom = vi.fn().mockReturnValue({ select: mockSelect });
-      (supabaseAdmin.from as any).mockImplementation(mockFrom);
+      mocks.from.mockImplementation(mockFrom);
 
       const request = createMockRequest({ realmId: mockRealmId });
       const response = await routeModule.GET(request);
@@ -241,7 +196,7 @@ describe('app/api/check-register/route.ts - GET', () => {
 
   describe('Database Error', () => {
     beforeEach(() => {
-      (requireAuth as any).mockResolvedValue({ user: mockUser, realmId: mockRealmId });
+      mocks.requireAuth.mockResolvedValue({ user: mockUser, realmId: mockRealmId });
     });
 
     it('should return 500 when database query fails', async () => {
@@ -251,7 +206,7 @@ describe('app/api/check-register/route.ts - GET', () => {
       });
       const mockSelect = vi.fn().mockReturnValue({ eq: mockEq });
       const mockFrom = vi.fn().mockReturnValue({ select: mockSelect });
-      (supabaseAdmin.from as any).mockImplementation(mockFrom);
+      mocks.from.mockImplementation(mockFrom);
 
       const request = createMockRequest({ realmId: mockRealmId });
       const response = await routeModule.GET(request);
@@ -265,7 +220,7 @@ describe('app/api/check-register/route.ts - GET', () => {
       const mockEq = vi.fn().mockRejectedValue(new Error('Unexpected DB error'));
       const mockSelect = vi.fn().mockReturnValue({ eq: mockEq });
       const mockFrom = vi.fn().mockReturnValue({ select: mockSelect });
-      (supabaseAdmin.from as any).mockImplementation(mockFrom);
+      mocks.from.mockImplementation(mockFrom);
 
       const request = createMockRequest({ realmId: mockRealmId });
       const response = await routeModule.GET(request);

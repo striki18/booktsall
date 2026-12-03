@@ -15,8 +15,8 @@ const mocks = vi.hoisted(() => ({
   storageFrom: vi.fn(),
 }));
 
-const supabaseQuery: Record<string, any> = {};
-const adminQuery: Record<string, any> = {};
+const supabaseQuery: Record<string, unknown> = {};
+const adminQuery: Record<string, unknown> = {};
 
 vi.mock('@/lib/auth', () => ({ requireAuth: mocks.requireAuth, requireAuthContext: mocks.requireAuthContext }));
 vi.mock('@/lib/resource-access', () => ({

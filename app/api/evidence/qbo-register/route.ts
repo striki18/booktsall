@@ -30,10 +30,11 @@ export async function GET(request: Request) {
     const register = await applyStoredEvidenceReviewDecisions(persistedEntries, realmId, persistedEntries);
 
     return NextResponse.json(register);
-  } catch (e: any) {
+  } catch (e) {
+    const message = e instanceof Error ? e.message : undefined;
     console.error('QBO evidence register error');
-    const status = e.message === 'UNAUTHORIZED' ? 401 : e.message === 'NO_REALM_ID' || e.message === 'FORBIDDEN' ? 403 : 500;
-    return NextResponse.json({ error: status === 500 ? 'QBO evidence register request failed' : e.message }, { status });
+    const status = message === 'UNAUTHORIZED' ? 401 : message === 'NO_REALM_ID' || message === 'FORBIDDEN' ? 403 : 500;
+    return NextResponse.json({ error: status === 500 ? 'QBO evidence register request failed' : message }, { status });
   }
 }
 
@@ -78,10 +79,11 @@ export async function POST(request: Request) {
     const persisted = await getRegisterEntries(realmId, collectionRequestId as string | undefined, startDate, endDate);
     const register = await applyStoredEvidenceReviewDecisions(persisted, realmId, persisted);
     return NextResponse.json({ success: true, count: register.length, summary: summarizeRegister(register), register });
-  } catch (e: any) {
+  } catch (e) {
+    const message = e instanceof Error ? e.message : undefined;
     console.error('QBO evidence register persist error');
-    const status = e.message === 'UNAUTHORIZED' ? 401 : e.message === 'NO_REALM_ID' || e.message === 'FORBIDDEN' ? 403 : 500;
-    return NextResponse.json({ error: status === 500 ? 'QBO evidence register request failed' : e.message }, { status });
+    const status = message === 'UNAUTHORIZED' ? 401 : message === 'NO_REALM_ID' || message === 'FORBIDDEN' ? 403 : 500;
+    return NextResponse.json({ error: status === 500 ? 'QBO evidence register request failed' : message }, { status });
   }
 }
 

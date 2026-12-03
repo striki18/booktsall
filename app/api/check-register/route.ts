@@ -57,15 +57,16 @@ export async function GET(request: NextRequest) {
         register_state: d.register_state,
       })),
     });
-  } catch (e: any) {
+  } catch (e) {
+    const message = e instanceof Error ? e.message : undefined;
     // Handle auth errors specifically
-    if (e.message === 'UNAUTHORIZED') {
+    if (message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    if (e.message === 'NO_REALM_ID') {
+    if (message === 'NO_REALM_ID') {
       return NextResponse.json({ error: 'No realm ID associated with user' }, { status: 400 });
     }
-    if (e.message === 'FORBIDDEN') {
+    if (message === 'FORBIDDEN') {
       return NextResponse.json({ error: 'Forbidden: Cannot access other realm data' }, { status: 403 });
     }
     console.error('Check-register unexpected error:', e);

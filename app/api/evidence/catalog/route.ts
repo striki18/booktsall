@@ -25,7 +25,7 @@ export async function GET() {
 
     // data will be null if no rows; return empty array in that case.
     return NextResponse.json(data ?? []);
-  } catch (e: any) {
+  } catch (e) {
     console.error('Unexpected error loading evidence catalog:', e);
     return NextResponse.json(
       { error: 'Failed to load evidence catalog' },

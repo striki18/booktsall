@@ -40,9 +40,10 @@ export async function GET(request: Request) {
     const register = await applyStoredEvidenceReviewDecisions(computedRegister, realmId);
 
     return NextResponse.json(register);
-  } catch (e: any) {
+  } catch (e) {
+    const message = e instanceof Error ? e.message : undefined;
     console.error('Evidence register error');
-    const status = e.message === 'UNAUTHORIZED' ? 401 : e.message === 'NO_REALM_ID' || e.message === 'FORBIDDEN' ? 403 : 500;
-    return NextResponse.json({ error: status === 500 ? 'Evidence register request failed' : e.message }, { status });
+    const status = message === 'UNAUTHORIZED' ? 401 : message === 'NO_REALM_ID' || message === 'FORBIDDEN' ? 403 : 500;
+    return NextResponse.json({ error: status === 500 ? 'Evidence register request failed' : message }, { status });
   }
 }

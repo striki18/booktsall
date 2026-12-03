@@ -6,15 +6,15 @@ vi.mock('@/lib/auth', () => ({ requireAuthContext: mocks.requireAuthContext }));
 
 import { GET, POST } from '@/app/api/evidence/register/[id]/decisions/route';
 
-function query(result: any) {
-  const builder: any = {
-    select: vi.fn(() => builder),
-    eq: vi.fn(() => builder),
-    order: vi.fn(() => builder),
+function query(result: unknown) {
+  const builder = {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    order: vi.fn().mockReturnThis(),
     maybeSingle: vi.fn(async () => result),
-    insert: vi.fn((payload: unknown) => {
+    insert: vi.fn(function (this: unknown, payload: unknown) {
       mocks.insertPayload = payload;
-      return builder;
+      return this;
     }),
     single: vi.fn(async () => result),
     then: (resolve: (value: unknown) => unknown) => Promise.resolve(result).then(resolve),

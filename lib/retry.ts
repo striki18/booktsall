@@ -3,7 +3,11 @@
  * Retry utilities for API calls and downloads.
  */
 
-import { getAccessToken } from './quickbooks';
+function errorProperty(error: unknown, key: string): unknown {
+  return typeof error === 'object' && error !== null
+    ? (error as Record<string, unknown>)[key]
+    : undefined;
+}
 
 /**
  * Configuration for retry behavior.
@@ -14,9 +18,9 @@ export interface RetryConfig {
   /** Wait time in milliseconds between retries */
   waitMs: number;
   /** Optional custom function to determine if an error is retryable */
-  isRetryable?: (error: any) => boolean;
+  isRetryable?: (error: unknown) => boolean;
   /** Optional callback fired on each retry attempt */
-  onRetry?: (attempt: number, error: any) => void;
+  onRetry?: (attempt: number, error: unknown) => void;
 }
 
 /**
@@ -25,9 +29,9 @@ export interface RetryConfig {
 export const API_RETRY_CONFIG: RetryConfig = {
   maxRetries: 3,
   waitMs: 60000, // 60 seconds
-  isRetryable: (error: any) => {
+  isRetryable: (error: unknown) => {
     // Only retry on HTTP 429 (rate limited)
-    return error?.status === 429 || error?.response?.status === 429;
+    return errorProperty(error, 'status') === 429 || errorProperty(errorProperty(error, 'response'), 'status') === 429;
   },
 };
 
@@ -35,7 +39,7 @@ export const API_RETRY_CONFIG: RetryConfig = {
  * Determines if an error is a retryable network/connection error.
  * Does NOT retry on HTTP errors (4xx, 5xx) - those are handled by the caller.
  */
-export function isRetryableNetworkError(error: any): boolean {
+export function isRetryableNetworkError(error: unknown): boolean {
   // Network/connection errors typically have these codes
   const networkErrorCodes = [
     'ECONNREFUSED',
@@ -48,23 +52,21 @@ export function isRetryableNetworkError(error: any): boolean {
   ];
 
   // Check error code
-  if (error?.code && networkErrorCodes.includes(error.code)) {
+  const code = errorProperty(error, 'code');
+  if (typeof code === 'string' && networkErrorCodes.includes(code)) {
     return true;
   }
 
   // Check for TypeError (fetch failed)
-  if (error?.name === 'TypeError' && error?.message?.includes('fetch')) {
+  const name = errorProperty(error, 'name');
+  const message = errorProperty(error, 'message');
+  if (name === 'TypeError' && typeof message === 'string' && message.includes('fetch')) {
     return true;
   }
 
   // Check for generic network error
-  if (error?.name === 'NetworkError') {
+  if (name === 'NetworkError') {
     return true;
-  }
-
-  // If error has a status code (HTTP response), it's NOT a network error
-  if (typeof error?.status === 'number') {
-    return false;
   }
 
   return false;
@@ -98,13 +100,13 @@ export async function withRetry<T>(
   fn: () => Promise<T>,
   config: RetryConfig & { sleep?: (ms: number) => Promise<void> }
 ): Promise<T> {
-  let lastError: any;
+  let lastError: unknown;
   const sleepFn = config.sleep || sleep;
   
   for (let attempt = 0; attempt <= config.maxRetries; attempt++) {
     try {
       return await fn();
-    } catch (error: any) {
+    } catch (error) {
       lastError = error;
       
       // Check if we should retry
@@ -116,7 +118,7 @@ export async function withRetry<T>(
       }
       
       // Log retry attempt
-      console.log(`[Retry] Attempt ${attempt + 1}/${config.maxRetries} failed, retrying in ${config.waitMs}ms: ${error.message || error}`);
+      console.log(`[Retry] Attempt ${attempt + 1}/${config.maxRetries} failed, retrying in ${config.waitMs}ms`);
       
       if (config.onRetry) {
         config.onRetry(attempt + 1, error);

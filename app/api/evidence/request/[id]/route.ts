@@ -49,7 +49,7 @@ export async function GET(
 
     // Return the first (and only) row.
     return NextResponse.json(data[0]);
-  } catch (e: any) {
+  } catch (e) {
     const status = ownershipErrorStatus(e);
     if (status) return NextResponse.json({ error: status === 401 ? 'Authentication required' : status === 403 ? 'Forbidden' : 'Ownership check failed' }, { status });
     console.error('Unexpected error in evidence request GET by id');

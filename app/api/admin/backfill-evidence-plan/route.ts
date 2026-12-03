@@ -24,7 +24,7 @@ export async function POST() {
     if (engErr) throw engErr;
 
     // Ensure we always have an array to iterate over (Supabase may return null on empty set)
-    const engagements = (engagementsRaw ?? []) as any[];
+    const engagements = engagementsRaw ?? [];
 
     let engagementsScanned = 0;
     let engagementsRepaired = 0;
@@ -56,7 +56,7 @@ export async function POST() {
       if (catErr) throw catErr;
 
       // Build rows – one per catalog entry
-      const planRows = (catalog as any[]).map(item => ({
+      const planRows = catalog.map(item => ({
         engagement_id: engagementId,
         catalog_id: item.id,
         status: 'requested',
@@ -80,7 +80,7 @@ export async function POST() {
       engagements_skipped: engagementsSkipped,
     };
     return NextResponse.json(result);
-  } catch (e: any) {
+  } catch (e) {
     const status = e instanceof Error && e.message === 'UNAUTHORIZED' ? 401 : e instanceof Error && (e.message === 'NO_REALM_ID' || e.message === 'FORBIDDEN') ? 403 : 500;
     return NextResponse.json({ error: status === 500 ? 'Backfill failed' : status === 401 ? 'Authentication required' : 'Forbidden' }, { status });
   }

@@ -2,8 +2,6 @@
  * ZIP utility functions for reading and extracting ZIP files.
  */
 
-import * as fs from 'fs';
-import * as path from 'path';
 import * as yauzl from 'yauzl';
 
 export interface ZipEntry {

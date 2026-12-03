@@ -31,7 +31,7 @@ describe('QuickBooks read routes', () => {
     const responses = await Promise.all([
       transactions(new Request('http://localhost/api/quickbooks/transactions')),
       companyInfo(),
-      attachables(new Request('http://localhost/api/quickbooks/attachables')),
+      attachables(),
       download(new Request('http://localhost/api/quickbooks/attachables/1/download') as never, {
         params: Promise.resolve({ attachableId: '1' }),
       }),
@@ -60,7 +60,7 @@ describe('QuickBooks read routes', () => {
     mocks.requireAuth.mockResolvedValue({ realmId: 'realm-owned' });
     mocks.getAttachables.mockResolvedValue({ attachables: [] });
 
-    await attachables(new Request('http://localhost/api/quickbooks/attachables'));
+    await attachables();
 
     expect(mocks.getAttachables).toHaveBeenCalledWith('realm-owned');
   });

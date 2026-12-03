@@ -1,3 +1,4 @@
+import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ requireAuth: vi.fn() }));
@@ -27,7 +28,7 @@ describe('firm inbox API authorization', () => {
 
   it('uses the first candidate transaction when no proposed register entry was stored', async () => {
     mocks.requireAuth.mockResolvedValue({ user: { id: 'u1' }, realmId: 'realm-1' });
-    (fetch as any)
+    vi.mocked(fetch)
       .mockResolvedValueOnce(response([{ id: 'i1', realm_id: 'realm-1', token: 'token' }]))
       .mockResolvedValueOnce(response([]))
       .mockResolvedValueOnce(response([{ id: 'd1', realm_id: 'realm-1', filename: 'receipt.pdf' }]))
@@ -39,7 +40,7 @@ describe('firm inbox API authorization', () => {
 
   it('scopes all reads to the authenticated realm', async () => {
     mocks.requireAuth.mockResolvedValue({ user: { id: 'u1' }, realmId: 'realm-1' });
-    (fetch as any)
+    vi.mocked(fetch)
       .mockResolvedValueOnce(response([{ id: 'i1', realm_id: 'realm-1', token: 'secret-link-token' }]))
       .mockResolvedValueOnce(response([{ id: 'r1', realm_id: 'realm-1', transaction_ids: [] }]))
       .mockResolvedValueOnce(response([{ id: 'd1', realm_id: 'realm-1', filename: 'receipt.pdf' }]))
@@ -58,20 +59,20 @@ describe('firm inbox API authorization', () => {
       evidence_match_confidence: 91,
       proposed_transaction: expect.objectContaining({ qboTxnId: 'txn-1', documentNumber: '1001' }),
     });
-    expect((fetch as any).mock.calls).toHaveLength(5);
-    for (const [url] of (fetch as any).mock.calls) {
+    expect(vi.mocked(fetch).mock.calls).toHaveLength(5);
+    for (const [url] of vi.mocked(fetch).mock.calls) {
       expect(String(url)).toContain('realm_id=eq.realm-1');
     }
   });
 
   it('rejects a caller-supplied realm different from the authenticated one', async () => {
     mocks.requireAuth.mockResolvedValue({ user: { id: 'u1' }, realmId: 'realm-1' });
-    const request = new Request('http://localhost/api/firm/inbox', {
+    const request = new NextRequest('http://localhost/api/firm/inbox', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ realm_id: 'realm-2', transaction_ids: ['txn-1'] }),
     });
 
-    const result = await POST(request as any);
+    const result = await POST(request);
 
     expect(result.status).toBe(403);
     expect(fetch).not.toHaveBeenCalled();
@@ -79,39 +80,39 @@ describe('firm inbox API authorization', () => {
 
   it('generates a high-entropy token for a new inbox', async () => {
     mocks.requireAuth.mockResolvedValue({ user: { id: 'u1' }, realmId: 'realm-1' });
-    (fetch as any)
+    vi.mocked(fetch)
       .mockResolvedValueOnce(response([]))
       .mockResolvedValueOnce(response([{ id: 'i1', realm_id: 'realm-1', token: 'x'.repeat(43) }]))
       .mockResolvedValueOnce(response([{ id: 'r1', realm_id: 'realm-1', transaction_ids: ['txn-1'] }]));
-    const request = new Request('http://localhost/api/firm/inbox', {
+    const request = new NextRequest('http://localhost/api/firm/inbox', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ realm_id: 'realm-1', transaction_ids: ['txn-1'] }),
     });
 
-    const result = await POST(request as any);
+    const result = await POST(request);
     const body = await result.json();
 
     expect(result.status).toBe(201);
     expect(body.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect((fetch as any).mock.calls).toHaveLength(3);
-    const createBody = JSON.parse((fetch as any).mock.calls[1][1].body);
+    expect(vi.mocked(fetch).mock.calls).toHaveLength(3);
+    const createBody = JSON.parse(String(vi.mocked(fetch).mock.calls[1][1]?.body));
     expect(createBody.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
   });
 });
 describe('firm inbox token rotation', () => {
   it('rotates only the authenticated realm token', async () => {
     mocks.requireAuth.mockResolvedValue({ user: { id: 'u1' }, realmId: 'realm-1' });
-    (fetch as any).mockResolvedValueOnce(response([{ id: 'inbox-1', realm_id: 'realm-1', token: 'rotated-token', created_at: '2026-01-01' }]));
+    vi.mocked(fetch).mockResolvedValueOnce(response([{ id: 'inbox-1', realm_id: 'realm-1', token: 'rotated-token', created_at: '2026-01-01' }]));
 
     const result = await PATCH();
     const body = await result.json();
-    const [url, options] = (fetch as any).mock.calls[0];
+    const [url, options] = vi.mocked(fetch).mock.calls[0];
 
     expect(result.status).toBe(200);
     expect(body.inbox.token).toBe('rotated-token');
     expect(String(url)).toContain('realm_id=eq.realm-1');
-    expect(options.method).toBe('PATCH');
-    expect(JSON.parse(options.body).token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(options?.method).toBe('PATCH');
+    expect(JSON.parse(String(options?.body)).token).toMatch(/^[A-Za-z0-9_-]{43}$/);
   });
 
   it('persists a verifier and returns a usable link when rotating a company inbox', async () => {

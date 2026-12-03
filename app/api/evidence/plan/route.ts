@@ -31,7 +31,20 @@ export async function GET(request: Request) {
     }
 
     // Transform the nested result into a flat object per specification
-    const result = (data as any[]).map(row => ({
+    const rows = data as unknown as Array<{
+      id: string;
+      catalog_id: string;
+      status: string;
+      audit_evidence_catalog: {
+        evidence_name: string;
+        category: string;
+        description: string | null;
+        owner_type: string;
+        auto_collectable: boolean;
+        display_order: number;
+      };
+    }>;
+    const result = rows.map(row => ({
       id: row.id,
       catalog_id: row.catalog_id,
       evidence_name: row.audit_evidence_catalog.evidence_name,
@@ -44,7 +57,7 @@ export async function GET(request: Request) {
     }));
 
     return NextResponse.json(result);
-  } catch (e: any) {
+  } catch (e) {
     const authStatus = ownershipErrorStatus(e);
     if (authStatus) return NextResponse.json({ error: authStatus === 401 ? 'Authentication required' : authStatus === 403 ? 'Forbidden' : 'Ownership check failed' }, { status: authStatus });
     console.error('Unexpected error loading evidence plan');

@@ -11,67 +11,45 @@
  */
 
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
+
+const mocks = vi.hoisted(() => ({
+  requireAuth: vi.fn(),
+  from: vi.fn(),
+  processCollectionRequestDocuments: vi.fn(),
+  updateRegisterForDocument: vi.fn(),
+}));
 
 // Mock dependencies at module boundaries
 vi.mock('@/lib/auth', () => ({
-  requireAuth: vi.fn(),
+  requireAuth: mocks.requireAuth,
   getCurrentUser: vi.fn(),
   getUserRealmId: vi.fn(),
   getServerAuth: vi.fn(),
 }));
 
 vi.mock('@/lib/supabase-admin', () => ({
-  supabaseAdmin: {
-    from: vi.fn(() => ({
-      select: vi.fn(() => ({
-        eq: vi.fn(() => ({
-          maybeSingle: vi.fn(),
-        })),
-      })),
-    })),
-  },
+  supabaseAdmin: { from: mocks.from },
 }));
 
 vi.mock('@/lib/document-extraction', () => ({
-  processCollectionRequestDocuments: vi.fn(),
+  processCollectionRequestDocuments: mocks.processCollectionRequestDocuments,
 }));
 
 vi.mock('@/lib/qbo-evidence-register', () => ({
-  updateRegisterForDocument: vi.fn(),
+  updateRegisterForDocument: mocks.updateRegisterForDocument,
 }));
 
 vi.mock('@/lib/qbo-evidence-ingestion', () => ({
   recordProcessedEvidence: vi.fn(),
 }));
 
-vi.mock('next/server', () => ({
-  NextRequest: vi.fn(),
-  NextResponse: {
-    json: vi.fn((body: any, init?: any) => ({ body, init })),
-  },
-}));
-
-import { requireAuth } from '@/lib/auth';
-import { supabaseAdmin } from '@/lib/supabase-admin';
-import { processCollectionRequestDocuments } from '@/lib/document-extraction';
-import { updateRegisterForDocument } from '@/lib/qbo-evidence-register';
-import { NextResponse as MockNextResponse } from 'next/server';
-
 // Import the route handler dynamically
-let routeModule: any;
+let routeModule: typeof import('@/app/api/collection-requests/[id]/process/route');
 
 beforeEach(async () => {
   vi.clearAllMocks();
   
-  // Reset NextResponse.json mock
-  (MockNextResponse.json as any).mockImplementation((body: any, init?: any) => ({
-    body,
-    init: init || {},
-    status: init?.status || 200,
-    json: async () => body,
-  }));
-
   // Import the route module fresh
   vi.resetModules();
   routeModule = await import('@/app/api/collection-requests/[id]/process/route');
@@ -81,15 +59,10 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-const createMockRequest = (params: { id: string }) => {
-  const mockRequest = {
+const createMockRequest = ({ id }: { id: string }) =>
+  new NextRequest('http://localhost/api/collection-requests/' + encodeURIComponent(id) + '/process', {
     method: 'POST',
-    nextUrl: {
-      searchParams: new URLSearchParams(),
-    },
-  };
-  return mockRequest;
-};
+  });
 
 describe('app/api/collection-requests/[id]/process/route.ts - POST', () => {
   const validCollectionRequestId = '123e4567-e89b-12d3-a456-426614174000';
@@ -116,8 +89,8 @@ describe('app/api/collection-requests/[id]/process/route.ts - POST', () => {
     });
 
     it('should return 400 for missing id', async () => {
-      const mockRequest = createMockRequest({ id: undefined as any });
-      const response = await routeModule.POST(mockRequest, { params: Promise.resolve({ id: undefined as any }) });
+      const mockRequest = createMockRequest({ id: '' });
+      const response = await routeModule.POST(mockRequest, { params: Promise.resolve({} as { id: string }) });
       const json = await response.json();
 
       expect(response.status).toBe(400);
@@ -146,7 +119,7 @@ describe('app/api/collection-requests/[id]/process/route.ts - POST', () => {
   describe('Unauthenticated Request', () => {
 
     it('should return 401 when unauthenticated', async () => {
-      (requireAuth as any).mockRejectedValue(new Error('UNAUTHORIZED'));
+      mocks.requireAuth.mockRejectedValue(new Error('UNAUTHORIZED'));
 
       const params = { id: validCollectionRequestId };
       const mockRequest = createMockRequest(params);
@@ -158,7 +131,7 @@ describe('app/api/collection-requests/[id]/process/route.ts - POST', () => {
     });
 
     it('should return 400 when no realm ID', async () => {
-      (requireAuth as any).mockRejectedValue(new Error('NO_REALM_ID'));
+      mocks.requireAuth.mockRejectedValue(new Error('NO_REALM_ID'));
 
       const params = { id: validCollectionRequestId };
       const mockRequest = createMockRequest(params);
@@ -170,7 +143,7 @@ describe('app/api/collection-requests/[id]/process/route.ts - POST', () => {
     });
 
     it('should return 403 when forbidden', async () => {
-      (requireAuth as any).mockRejectedValue(new Error('FORBIDDEN'));
+      mocks.requireAuth.mockRejectedValue(new Error('FORBIDDEN'));
 
       const params = { id: validCollectionRequestId };
       const mockRequest = createMockRequest(params);
@@ -184,7 +157,7 @@ describe('app/api/collection-requests/[id]/process/route.ts - POST', () => {
 
   describe('Missing Collection Request', () => {
     beforeEach(() => {
-      (requireAuth as any).mockResolvedValue({ user: mockUser, realmId: mockRealmId });
+      mocks.requireAuth.mockResolvedValue({ user: mockUser, realmId: mockRealmId });
     });
 
     it('should return 404 when collection request not found', async () => {
@@ -192,7 +165,7 @@ describe('app/api/collection-requests/[id]/process/route.ts - POST', () => {
       const mockEq = vi.fn().mockReturnValue({ maybeSingle: mockSingle });
       const mockSelect = vi.fn().mockReturnValue({ eq: mockEq });
       const mockFrom = vi.fn().mockReturnValue({ select: mockSelect });
-      (supabaseAdmin.from as any).mockImplementation(mockFrom);
+      mocks.from.mockImplementation(mockFrom);
 
       const params = { id: validCollectionRequestId };
       const mockRequest = createMockRequest(params);
@@ -208,7 +181,7 @@ describe('app/api/collection-requests/[id]/process/route.ts - POST', () => {
       const mockEq = vi.fn().mockReturnValue({ maybeSingle: mockSingle });
       const mockSelect = vi.fn().mockReturnValue({ eq: mockEq });
       const mockFrom = vi.fn().mockReturnValue({ select: mockSelect });
-      (supabaseAdmin.from as any).mockImplementation(mockFrom);
+      mocks.from.mockImplementation(mockFrom);
 
       const params = { id: validCollectionRequestId };
       const mockRequest = createMockRequest(params);
@@ -217,14 +190,14 @@ describe('app/api/collection-requests/[id]/process/route.ts - POST', () => {
 
       expect(response.status).toBe(500);
       expect(json.error).toBe('Could not process collection documents');
-      expect(processCollectionRequestDocuments).not.toHaveBeenCalled();
-      expect(updateRegisterForDocument).not.toHaveBeenCalled();
+      expect(mocks.processCollectionRequestDocuments).not.toHaveBeenCalled();
+      expect(mocks.updateRegisterForDocument).not.toHaveBeenCalled();
     });
   });
 
   describe('Cross-Realm Access Rejected Before Processing', () => {
     beforeEach(() => {
-      (requireAuth as any).mockResolvedValue({ user: mockUser, realmId: mockRealmId });
+      mocks.requireAuth.mockResolvedValue({ user: mockUser, realmId: mockRealmId });
     });
 
     it('should return 403 when collection request belongs to different realm', async () => {
@@ -235,7 +208,7 @@ describe('app/api/collection-requests/[id]/process/route.ts - POST', () => {
       const mockEq = vi.fn().mockReturnValue({ maybeSingle: mockSingle });
       const mockSelect = vi.fn().mockReturnValue({ eq: mockEq });
       const mockFrom = vi.fn().mockReturnValue({ select: mockSelect });
-      (supabaseAdmin.from as any).mockImplementation(mockFrom);
+      mocks.from.mockImplementation(mockFrom);
 
       const params = { id: validCollectionRequestId };
       const mockRequest = createMockRequest(params);
@@ -245,13 +218,13 @@ describe('app/api/collection-requests/[id]/process/route.ts - POST', () => {
       expect(response.status).toBe(403);
       expect(json.error).toBe('Forbidden: Cannot process collection request for another realm');
       // Should NOT call processCollectionRequestDocuments
-      expect(processCollectionRequestDocuments).not.toHaveBeenCalled();
+      expect(mocks.processCollectionRequestDocuments).not.toHaveBeenCalled();
     });
   });
 
   describe('Authorized Processing Success', () => {
     beforeEach(() => {
-      (requireAuth as any).mockResolvedValue({ user: mockUser, realmId: mockRealmId });
+      mocks.requireAuth.mockResolvedValue({ user: mockUser, realmId: mockRealmId });
     });
 
     it('should return 200 with results on successful processing', async () => {
@@ -260,7 +233,7 @@ describe('app/api/collection-requests/[id]/process/route.ts - POST', () => {
       const mockEq = vi.fn().mockReturnValue({ maybeSingle: mockSingle });
       const mockSelect = vi.fn().mockReturnValue({ eq: mockEq });
       const mockFrom = vi.fn().mockReturnValue({ select: mockSelect });
-      (supabaseAdmin.from as any).mockImplementation(mockFrom);
+      mocks.from.mockImplementation(mockFrom);
 
       const mockProcessResults = [
         {
@@ -287,8 +260,8 @@ describe('app/api/collection-requests/[id]/process/route.ts - POST', () => {
         },
       ];
 
-      (processCollectionRequestDocuments as any).mockResolvedValue(mockProcessResults);
-      (updateRegisterForDocument as any).mockResolvedValue(undefined);
+      mocks.processCollectionRequestDocuments.mockResolvedValue(mockProcessResults);
+      mocks.updateRegisterForDocument.mockResolvedValue(undefined);
 
       const params = { id: validCollectionRequestId };
       const mockRequest = createMockRequest(params);
@@ -301,11 +274,11 @@ describe('app/api/collection-requests/[id]/process/route.ts - POST', () => {
       expect(json[1].matchResult.documentId).toBe('doc_2');
       
       // Verify processCollectionRequestDocuments was called with correct ID
-      expect(processCollectionRequestDocuments).toHaveBeenCalledWith(validCollectionRequestId);
+      expect(mocks.processCollectionRequestDocuments).toHaveBeenCalledWith(validCollectionRequestId);
       
       // Verify updateRegisterForDocument was called for each result
-      expect(updateRegisterForDocument).toHaveBeenCalledTimes(2);
-      expect(updateRegisterForDocument).toHaveBeenCalledWith(
+      expect(mocks.updateRegisterForDocument).toHaveBeenCalledTimes(2);
+      expect(mocks.updateRegisterForDocument).toHaveBeenCalledWith(
         'doc_1',
         mockRealmId,
         validCollectionRequestId,
@@ -314,7 +287,7 @@ describe('app/api/collection-requests/[id]/process/route.ts - POST', () => {
         mockProcessResults[0].isDuplicate,
         mockProcessResults[0].duplicateOfDocumentId
       );
-      expect(updateRegisterForDocument).toHaveBeenCalledWith(
+      expect(mocks.updateRegisterForDocument).toHaveBeenCalledWith(
         'doc_2',
         mockRealmId,
         validCollectionRequestId,
@@ -331,10 +304,10 @@ describe('app/api/collection-requests/[id]/process/route.ts - POST', () => {
       const mockEq = vi.fn().mockReturnValue({ maybeSingle: mockSingle });
       const mockSelect = vi.fn().mockReturnValue({ eq: mockEq });
       const mockFrom = vi.fn().mockReturnValue({ select: mockSelect });
-      (supabaseAdmin.from as any).mockImplementation(mockFrom);
+      mocks.from.mockImplementation(mockFrom);
 
-      (processCollectionRequestDocuments as any).mockResolvedValue([]);
-      (updateRegisterForDocument as any).mockResolvedValue(undefined);
+      mocks.processCollectionRequestDocuments.mockResolvedValue([]);
+      mocks.updateRegisterForDocument.mockResolvedValue(undefined);
 
       const params = { id: validCollectionRequestId };
       const mockRequest = createMockRequest(params);
@@ -343,26 +316,26 @@ describe('app/api/collection-requests/[id]/process/route.ts - POST', () => {
 
       expect(response.status).toBe(200);
       expect(json).toEqual([]);
-      expect(updateRegisterForDocument).not.toHaveBeenCalled();
+      expect(mocks.updateRegisterForDocument).not.toHaveBeenCalled();
     });
   });
 
   describe('Processing and Database Failures', () => {
     beforeEach(() => {
-      (requireAuth as any).mockResolvedValue({ user: mockUser, realmId: mockRealmId });
+      mocks.requireAuth.mockResolvedValue({ user: mockUser, realmId: mockRealmId });
       
       const mockCollectionRequest = { realm_id: mockRealmId };
       const mockSingle = vi.fn().mockResolvedValue({ data: mockCollectionRequest, error: null });
       const mockEq = vi.fn().mockReturnValue({ maybeSingle: mockSingle });
       const mockSelect = vi.fn().mockReturnValue({ eq: mockEq });
       const mockFrom = vi.fn().mockReturnValue({ select: mockSelect });
-      (supabaseAdmin.from as any).mockImplementation(mockFrom);
+      mocks.from.mockImplementation(mockFrom);
     });
 
     it('withholds private exception details from responses and logs', async () => {
       const log = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
-        vi.mocked(processCollectionRequestDocuments).mockRejectedValue(new Error('PRIVATE_SECRET not found'));
+        mocks.processCollectionRequestDocuments.mockRejectedValue(new Error('PRIVATE_SECRET not found'));
         const response = await routeModule.POST(createMockRequest({ id: validCollectionRequestId }), {
           params: Promise.resolve({ id: validCollectionRequestId }),
         });
@@ -375,8 +348,8 @@ describe('app/api/collection-requests/[id]/process/route.ts - POST', () => {
       }
     });
     it('should return 500 when processCollectionRequestDocuments throws', async () => {
-      (processCollectionRequestDocuments as any).mockRejectedValue(new Error('Processing failed'));
-      (updateRegisterForDocument as any).mockResolvedValue(undefined);
+      mocks.processCollectionRequestDocuments.mockRejectedValue(new Error('Processing failed'));
+      mocks.updateRegisterForDocument.mockResolvedValue(undefined);
 
       const params = { id: validCollectionRequestId };
       const mockRequest = createMockRequest(params);
@@ -388,8 +361,8 @@ describe('app/api/collection-requests/[id]/process/route.ts - POST', () => {
     });
 
     it('should return 404 when processCollectionRequestDocuments throws "not found" error', async () => {
-      (processCollectionRequestDocuments as any).mockRejectedValue(new Error('Collection request not found'));
-      (updateRegisterForDocument as any).mockResolvedValue(undefined);
+      mocks.processCollectionRequestDocuments.mockRejectedValue(new Error('Collection request not found'));
+      mocks.updateRegisterForDocument.mockResolvedValue(undefined);
 
       const params = { id: validCollectionRequestId };
       const mockRequest = createMockRequest(params);
@@ -415,8 +388,8 @@ describe('app/api/collection-requests/[id]/process/route.ts - POST', () => {
         },
       ];
 
-      (processCollectionRequestDocuments as any).mockResolvedValue(mockProcessResults);
-      (updateRegisterForDocument as any).mockRejectedValue(new Error('Database update failed'));
+      mocks.processCollectionRequestDocuments.mockResolvedValue(mockProcessResults);
+      mocks.updateRegisterForDocument.mockRejectedValue(new Error('Database update failed'));
 
       const params = { id: validCollectionRequestId };
       const mockRequest = createMockRequest(params);
@@ -442,8 +415,8 @@ describe('app/api/collection-requests/[id]/process/route.ts - POST', () => {
         },
       ];
 
-      (processCollectionRequestDocuments as any).mockResolvedValue(mockProcessResults);
-      (updateRegisterForDocument as any).mockRejectedValue(new Error('Document not found'));
+      mocks.processCollectionRequestDocuments.mockResolvedValue(mockProcessResults);
+      mocks.updateRegisterForDocument.mockRejectedValue(new Error('Document not found'));
 
       const params = { id: validCollectionRequestId };
       const mockRequest = createMockRequest(params);

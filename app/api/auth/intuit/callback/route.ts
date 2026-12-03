@@ -148,7 +148,7 @@ export async function GET(request: Request) {
     resp.cookies.delete('intuit_oauth_state');
     resp.cookies.delete('intuit_code_verifier');
     return resp;
-  } catch (e: any) {
+  } catch {
     // Report failure explicitly; never make a failed OAuth exchange look successful.
     console.error('OAuth callback failed');
     const failureUrl = new URL('/quickbooks', request.url);

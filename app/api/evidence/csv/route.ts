@@ -53,9 +53,10 @@ export async function GET(request: Request) {
       matchedCount: result.matchedCount,
       missingCount: result.missingCount,
     });
-  } catch (e: any) {
+  } catch (e) {
+    const message = e instanceof Error ? e.message : undefined;
     console.error('CSV generation error');
-    const status = e.message === 'UNAUTHORIZED' ? 401 : e.message === 'NO_REALM_ID' || e.message === 'FORBIDDEN' ? 403 : 500;
-    return NextResponse.json({ error: status === 500 ? 'CSV generation failed' : e.message }, { status });
+    const status = message === 'UNAUTHORIZED' ? 401 : message === 'NO_REALM_ID' || message === 'FORBIDDEN' ? 403 : 500;
+    return NextResponse.json({ error: status === 500 ? 'CSV generation failed' : message }, { status });
   }
 }

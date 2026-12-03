@@ -21,9 +21,10 @@ export async function GET(request: Request) {
   const { normalizeTransactionList } = await import("@/lib/quickbooks");
   const normalized = normalizeTransactionList(rawReport);
   return NextResponse.json(normalized);
-  } catch (e: any) {
+  } catch (e) {
+    const message = e instanceof Error ? e.message : undefined;
     console.error('TransactionReport error');
-    const status = e.message === 'UNAUTHORIZED' ? 401 : e.message === 'NO_REALM_ID' || e.message === 'FORBIDDEN' ? 403 : 500;
-    return NextResponse.json({ error: status === 500 ? 'QuickBooks request failed' : e.message }, { status });
+    const status = message === 'UNAUTHORIZED' ? 401 : message === 'NO_REALM_ID' || message === 'FORBIDDEN' ? 403 : 500;
+    return NextResponse.json({ error: status === 500 ? 'QuickBooks request failed' : message }, { status });
   }
 }
