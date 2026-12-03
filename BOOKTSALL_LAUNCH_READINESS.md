@@ -1,6 +1,6 @@
 # Zevidt launch readiness
 
-GitHub checkpoint 97b6e89. Updated December 3, 2026. Production readiness remains open.
+Application review checkpoint: codex/hosted-pilot-review at 15001d2. Hosted pilot readiness remains open.
 
 | Gate | Expected behavior | Status | Runtime evidence and remaining action |
 | --- | --- | --- | --- |
@@ -8,8 +8,8 @@ GitHub checkpoint 97b6e89. Updated December 3, 2026. Production readiness remain
 | Upload rate limit | The endpoint throttles requests after the quota | PASS — sandbox HTTP | Request 13 returned HTTP 429 with Retry-After 600. Test requests contained no files. |
 | ZIP verifier, original | The public browser page accepts the exact sealed ZIP | PASS — sandbox browser | Chrome Incognito verified the original download using a temporary runtime key. |
 | ZIP verifier, changed copy | The public browser page rejects different ZIP bytes | PASS — sandbox browser | Chrome Incognito selected Zevidt-tampered-acceptance.zip and reported that it differs from the ZIP sealed by Zevidt. |
-| Stable verifier key | The production verifier works across restarts | BLOCKED — production target | Sandbox used a process-only key. No linked Vercel project or process Vercel token was found. The sandbox hosting project zevidt/booktsall is confirmed in desktop Chrome. A stable hosted key is still unconfigured. |
-| Regression and production compilation | The suite and production build pass | PASS — local | 485 tests passed across 73 files after the hosted upload and worker changes. Next.js production build exited 0 using placeholder Supabase and Intuit settings. |
+| Stable verifier key | Hosted seals continue to verify across restarts | CONFIGURED — hosted runtime unverified | A stable server-only key is configured on the pilot Vercel environment. Sandbox browser verification used a temporary key. Verify a newly created hosted seal after redeployment. |
+| Regression and production compilation | Suite, TypeScript, production build and Git diff checks pass | PASS — local | Application review checkpoint 15001d2 passed 501 tests across 73 files, TypeScript, local production build and git diff --check. Earlier 485 and 500 counts were historical. |
 | Production security acceptance | Auth, company isolation, secrets and integrations pass against the production target | BLOCKED — production target | Sandbox results above establish development behavior. Production runtime acceptance remains open. |
 | Production deployment | The approved deployment serves the application and critical journeys work on its URL | BLOCKED — production target | The sandbox Vercel project is connected to striki18/booktsall. No deployment URL has passed hosted acceptance. |
 
@@ -18,11 +18,11 @@ GitHub checkpoint 97b6e89. Updated December 3, 2026. Production readiness remain
 
 | Gate | Expected behavior | Status | Runtime evidence and remaining action |
 | --- | --- | --- | --- |
-| Vercel repository | The intended hosting project is connected to the standalone GitHub repository | PASS — configuration | Vercel CLI 68.0.0 verified striki18 authentication, project zevidt/booktsall, GitHub repository striki18/booktsall, production branch main and configured Node 26.x. No deployments were listed. |
+| Vercel repository | Hosting project points to the standalone repository | PASS — configuration | Vercel CLI verified project linkage and production branch main. Historical preview failures were caused by absent Preview Supabase configuration. Review and benchmark branches disable automatic deployment. |
 | Package scratch workspace | Concurrent package runs isolate temporary artifacts and clean up on success or failure | PASS — local | Regression tests exercised concurrent same-company workspaces and forced failure. Verify the complete package flow on Vercel. |
 | Package download transport | Authorized users can download ZIPs without a Vercel function sending the payload | PASS — local route and live Storage | Tests verified short-lived redirects and rejection of a path outside the authorized package folder. New Supabase Storage returned HTTP 200 and ZIP bytes matching the stored SHA-256. Verify hosted browser downloads. |
-| Large uploads | Every entry point preserves 20 MB per-file support | BLOCKED — implementation | Authenticated Inbox has an opt-in direct-to-Storage path. Route tests cover company/user binding, a 20 MB declaration, oversize rejection and validation of stored bytes. Live sandbox Storage accepted a 20 MB signed PUT (HTTP 200), returned matching bytes and SHA-256, and refused overwrite (HTTP 400). The synthetic object was removed and its absence verified. The signed-in Inbox, client Inbox, and request API now share opt-in direct upload staging code. The reservation and durable queue migrations are installed in the new sandbox. The public API completed a real signed transfer and finalized one document even after replay. Vercel browser acceptance remains required before enablement. Keep the feature disabled on the hosted pilot until these checks pass. |
-| Hosted OCR | PaddleOCR, docTR and Tesseract execute in order with review fallback | BLOCKED — implementation | Local OCR uses Python, recognition models, Tesseract and Poppler. An authenticated HTTP worker passed on Windows. Linux image build and hosted acceptance remain open. |
+| Large uploads | Verify all ingestion paths accept up to 20 MiB privately | BLOCKED — hosted acceptance | Sandbox Storage accepted a 20 MiB signed transfer and rejected overwrite. Shared staged upload routes and replay protection passed local or sandbox checks below. Hosted feature flag remains off. |
+| Hosted OCR | Verify selected engine stack and durable runner on chosen host | BLOCKED — no permanent worker | Linux CI verified OCR. The separate disposable PostgreSQL workflow verified durable lease recovery. Neither run verifies the production worker or hosted OCR origin. |
 | Hosted sandbox authentication and QuickBooks | Hosted app sign-in and sandbox OAuth work on the deployed origin | BLOCKED — deployment | Configure the verified host origin and callback URLs, then test with the sandbox account. |
 
 ## Hosted transfer and worker evidence
@@ -32,7 +32,7 @@ GitHub checkpoint 97b6e89. Updated December 3, 2026. Production readiness remain
 | 20 MiB and bulk transfer | Two large documents transfer separately to scoped private Storage objects | PASS — live Storage transport | Two signed PUTs returned HTTP 200. Each object read back exactly 20 MiB with matching SHA-256. Test objects were removed and verified absent. A separate test confirmed HTTP 400 on overwrite. This was a Storage transport test with no evidence records created. |
 | Direct upload routes | Signed-in Inbox, client Inbox and evidence request authorize and finalize only the intended object | PASS — local regression | The shared handler checks file size and the application validates stored bytes. Public upload quota is charged when preparing a signed upload. Newly issued tickets bind to the authenticated actor or current client link. Hosted end-to-end finalization is pending. |
 | Upload cleanup | Expired, unlinked staged objects become eligible for cleanup | PASS — live sandbox | The SQL test excluded linked objects. A scoped run of the cleanup command removed the synthetic test object, verified absence and recorded the cleanup. |
-| OCR service | The existing engines run behind a private authenticated endpoint | PASS — local HTTP runtime | Health returned HTTP 200. Unauthenticated recognition returned 401. PaddleOCR, docTR and Tesseract each returned HTTP 200 with text from a synthetic invoice image. The application adapter also recognized a scanned PDF through the worker. The Linux image build and hosted OCR remain open. |
+| OCR service | OCR endpoint authenticates callers and recognizes scans | PASS — local HTTP and Linux component benchmarks | Windows HTTP returned 401 without authorization and recognized the synthetic invoice with each engine. Linux CI verified all three engines, shared Tesseract smoke tests and a RapidOCR comparison. Hosted runtime remains unverified. |
 
 ## Pilot rollout gates
 
@@ -40,10 +40,10 @@ GitHub checkpoint 97b6e89. Updated December 3, 2026. Production readiness remain
 | --- | --- | --- | --- |
 | Reservation rate cap | Concurrent reservation requests are serialized per company | PASS — disposable PostgreSQL | The first 60 reservations passed, request 61 was denied, and the other company remained unaffected. Direct client access and service-role table insertion were denied. |
 | Restart-safe job queue | Queued inbox jobs survive worker interruption and remain company scoped | PASS — disposable PostgreSQL | A second claim could not take an active job. Failed attempts back off and the third failure becomes visible on the document; hosted retry acceptance is still pending. An expired lease was reclaimed and the old lease could not complete the job. The new lease finalized the correct company document. A locally run worker completed a real sandbox PDF job on attempt 1. A blank PNG was returned to pending retry. No Intuit API calls were allowed for these synthetic fixtures. Hosted execution remains pending. |
-| Worker image | Linux executes all three OCR engines and the job runner | PASS — Linux HTTP smoke benchmark | Public repository and standard Ubuntu runner verified. Run 46925752083 passed at a1fbd0a. See measured results below. Per-engine isolated memory, concurrent requests and deployed queue recovery still require runtime verification. |
+| Worker image | Verify Linux OCR and queue recovery independently | PASS — Linux component CI | Run 46925752083 verified Linux recognition. Run 47065841720 measured individual memory and concurrent rejection/retry. Run 47065940872 verified disposable PostgreSQL lease recovery. Hosted runner recovery remains open. |
 | Migration rollout | Apply only upload migrations 01900 and 02000 to the new development project | PASS — live sandbox | Backup checksum matched the restored archive. Both migrations committed in one verified transaction on the isolated development project. RLS, grants, trigger and the original 86 / 1 / 0 row counts passed. |
-| Vercel secrets and redirects | Stable server-only keys and exact HTTPS callback URLs are configured for the pilot | PENDING — hosted configuration | Vercel CLI authorization now passes. Stable hosted keys and the exact hosted redirect origins remain unconfigured. Keep direct uploads disabled until hosted acceptance. |
-| Full lint | Repository lint exits zero | FAIL — local | Full lint exited 1 with 245 errors and 38 warnings, down from 376 errors and 56 warnings. TypeScript, 485 Vitest tests and the production build exited 0. A focused lint check of the new upload and worker modules and Inbox API routes passed. |
+| Vercel secrets and redirects | Configured secrets and verified HTTPS callback URLs | BLOCKED — hosted origin and callbacks | Vercel Production environment is configured with sandbox credentials and stable server keys. Deployment origin, Supabase redirects, Intuit callback and worker origin are unverified. Upload flag remains disabled. |
+| Full lint | Repository lint exits zero | FAIL — local | On application checkpoint 15001d2, full lint returned exit 1 with 94 errors and 28 warnings. Prior counts are historical. |
 | Hosted acceptance | Browser, API, Storage, OCR and QBO sandbox workflows succeed on the deployed pilot | BLOCKED — no verified deployment | Build and sandbox component results do not establish hosted acceptance. No pilot URL or deployment ID verified. |
 
 ## Linux OCR benchmark — December 2, 2026
@@ -126,7 +126,7 @@ BLOCKED — reconciliation pending means this row still needs source and runtime
 | CODE-2 Duplicate inbox routes | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | CODE-3 Duplicate package pages | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | CODE-4 Probable legacy flow | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
-| CODE-5 Lint: 434 problems | FAIL — full lint \| Latest recorded run found 245 errors and 38 warnings. Keep rules in place and continue remediation. |
+| CODE-5 Lint: 434 problems | FAIL — local lint audit. Review checkpoint 15001d2 reports 94 errors and 28 warnings. Keep existing lint rules. |
 | CODE-6 Three Supabase client files | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | CODE-7 Test quality | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | DB-1 Impossible migration dates ("July 32") | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
@@ -216,7 +216,7 @@ Decision: retain the current three-engine default. Tesseract-only is a much smal
 
 Local checks: 500 tests in 73 files passed, TypeScript and the production build with the Tesseract order passed, and git diff --check passed. Full lint remains at 245 errors and 38 warnings. No purchase, deployment or QBO write was performed. Existing hosted acceptance and security gates remain open.
 
-### Lint remediation checkpoint
+### Historical lint remediation checkpoint
 
 Full lint now reports 108 errors and 33 warnings, down from 245 errors and 38 warnings. The pipeline test removed 101 errors and two warnings and retained all 35 passing cases. The inbox and evidence tests use typed mocks, retry handling narrows unknown errors and no longer logs raw error text, and the legacy evidence join uses explicit types. No lint rules were disabled. TypeScript, all 500 tests, and git diff --check passed. The QuickBooks UI effects and remaining runtime typing diagnostics are open.
 
