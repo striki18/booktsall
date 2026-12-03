@@ -26,22 +26,32 @@ export default function FirmDashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [switching, setSwitching] = useState<string | null>(null);
 
-  async function load() {
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await fetch('/api/firm/dashboard', { cache: 'no-store' });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || 'Unable to load companies');
-      setCompanies(body.companies ?? []);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Unable to load companies');
-    } finally {
-      setLoading(false);
-    }
+  function load(signal?: AbortSignal) {
+    return fetch('/api/firm/dashboard', { cache: 'no-store', signal })
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || 'Unable to load companies');
+        if (!signal?.aborted) setCompanies(body.companies ?? []);
+      })
+      .catch((caught: unknown) => {
+        if (!signal?.aborted) setError(caught instanceof Error ? caught.message : 'Unable to load companies');
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoading(false);
+      });
   }
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    const request = new AbortController();
+    void load(request.signal);
+    return () => request.abort();
+  }, []);
+
+  function refresh() {
+    setLoading(true);
+    setError(null);
+    void load();
+  }
 
   const totals = useMemo(() => companies.reduce((result, company) => ({
     transactions: result.transactions + company.transactions,
@@ -87,7 +97,7 @@ export default function FirmDashboardPage() {
         </section>
 
         <section className={styles.list} aria-busy={loading}>
-          <div className={styles.listHeading}><div><h2>Companies</h2><p>Connection and evidence health for each authorized QuickBooks company.</p></div><button type="button" onClick={() => void load()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button></div>
+          <div className={styles.listHeading}><div><h2>Companies</h2><p>Connection and evidence health for each authorized QuickBooks company.</p></div><button type="button" onClick={refresh} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button></div>
           {!loading && companies.length === 0 ? <div className={styles.empty}><h3>No companies connected</h3><p>Connect a QuickBooks company to begin collecting and reviewing documents.</p></div> : null}
           {companies.map((company) => (
             <article className={styles.company} key={company.realmId}>
