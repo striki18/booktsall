@@ -25,6 +25,7 @@ it.each([
   ['Subtotal 100.00\nTax 8.25\nTotal 108.25\nThank you', 108.25],
   ['Subtotal 40.00\nTotal 48.00\nBalance 0.00', 48],
   ['Gesamtbetrag 1.234,56 EUR', 1234.56],
+  ['Total: USD 125.00', 125],
 ])('extracts the labeled total from %j', (text, total) => {
   expect(extractFieldsFromText(text).totalAmount).toBe(total);
 });
@@ -193,4 +194,39 @@ describe('document reference extraction', () => {
     expect(extractFieldsFromText('Reference INV-12345').documentNumber).toBe('INV-12345');
     expect(extractFieldsFromText('Reference INV12345').documentNumber).toBe('INV12345');
   });
+});
+
+describe('document date extraction', () => {
+  it.each([
+    ['Date: 05-10-2026', null],
+    ['Date: 31-12-2026', '2026-12-31'],
+    ['Date: 2026-02-31', null],
+    ['Date: 2024-02-29', '2024-02-29'],
+    ['Date: 2026-02-29', null],
+    ['Due Date: 2026-03-01', null],
+    ['Due Date: 2026-03-01\nInvoice Date: 2026-02-28', '2026-02-28'],
+    ['Invoice Date: 2026-02-31\nDate: 2026-02-28', null],
+  ])('extracts %s conservatively', (text, expected) => {
+    expect(extractFieldsFromText(text).documentDate).toBe(expected);
+  });
+});
+
+it.each(['05-10-2026', '2026-02-31'])('does not auto-match an invoice dated %s', async date => {
+  const fields = extractFieldsFromText('Vendor: Example Supplies\nInvoice number: INV-100\nInvoice Date: ' + date + '\nTotal: 125.50');
+  const match = await matchDocumentToTransactions('unsafe-date', fields, undefined, [{
+    txnId: 'unsafe-date-candidate', txnType: 'Invoice', date: '2026-05-10',
+    vendor: 'Example Supplies', amount: 125.50, docNumber: 'INV-100',
+  }], 'realm-1');
+  expect(fields.documentDate).toBeNull();
+  expect(match.status).not.toBe('matched');
+  expect(match.matchSignals.dateMatch).toBe(false);
+});
+
+it.each([
+  'Previous balance $900.00\nTax $25.50\n12345',
+  'Amount due: 125.50',
+  'Balance due: 125.50',
+  'Total 125.50\nTotal 111.50',
+])('leaves an unverified document total unset for %j', text => {
+  expect(extractFieldsFromText(text).totalAmount).toBeNull();
 });

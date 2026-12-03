@@ -65,6 +65,7 @@ export interface CandidateMatchDetail {
 
 const MAX_PLAUSIBLE_MATCH_CANDIDATES = 4;
 const MIN_PLAUSIBLE_MATCH_CONFIDENCE = 60;
+const HIGH_CONFIDENCE_CANDIDATE_SCORE = 90;
 
 export interface MatchResult {
   documentId: string;
@@ -278,62 +279,38 @@ export function extractFieldsFromText(text: string): ExtractedDocumentFields {
     ) ?? null;
   }
 
-  // Date patterns (various formats)
-  const datePatterns = [
-    /(?:date|invoice date|bill date|document date):\s*(\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4})/i,
-    /(?:date|invoice date|bill date|document date):\s*(\d{4}[\/\-\.]\d{1,2}[\/\-\.]\d{1,2})/i,
-    /(\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{4})/, // Generic date
-    /(\d{4}[\/\-\.]\d{1,2}[\/\-\.]\d{1,2})/, // ISO-like date
-  ];
-
-  for (const pattern of datePatterns) {
-    const match = text.match(pattern);
-    if (match && match[1]) {
-      result.documentDate = normalizeDate(match[1]);
+  const dateValue = String.raw`(\d{4}[/.\-]\d{1,2}[/.\-]\d{1,2}|\d{1,2}[/.\-]\d{1,2}[/.\-](?:\d{4}|\d{2}))(?!\d)`;
+  const lines = text.split(/\r?\n/);
+  for (const label of ['(?:invoice|bill|document|receipt)[ \t]+date', 'date', '']) {
+    const pattern = label
+      ? new RegExp(`^[ \\t]*${label}(?:[ \\t]*:[ \\t]*|[ \\t]+)${dateValue}`, 'i')
+      : new RegExp(`^[ \\t]*${dateValue}[ \\t]*$`);
+    const dates = lines.flatMap(line => {
+      const match = line.match(pattern);
+      return match ? [normalizeDate(match[1])] : [];
+    });
+    if (dates.length > 0) {
+      const unique = new Set(dates);
+      result.documentDate = unique.size === 1 ? dates[0] : null;
       break;
     }
   }
 
-  // Amount patterns - prioritize explicit total labels in order of specificity
-  const totalLabels = ['grand total', 'total amount', 'total', 'gesamtbetrag', 'amount due', 'balance due'];
-
-  // Try explicit patterns first, in priority order
+  // Only a labeled document total is safe to use as an amount match signal.
+  const totalLabels = ['grand total', 'total amount', 'total', 'gesamtbetrag'];
   for (const label of totalLabels) {
-    const pattern = new RegExp(`(?:^|[\\r\\n])[ \\t]*${label}[ \\t]*:?[ \\t]*[$€]?[ \\t]*([0-9]+(?:[.,][0-9]+)*)(?=[ \\t\\r\\n]|$)`, 'gi');
+    const pattern = new RegExp(`(?:^|[\\r\\n])[ \\t]*${label}(?:[ \\t]*:[ \\t]*|[ \\t]+)(?:USD[ \\t]+|EUR[ \\t]+|GBP[ \\t]+|[$€£][ \\t]*)?([0-9]+(?:[.,][0-9]+)*)(?=[ \\t\\r\\n]|$)`, 'gi');
     const matches = Array.from(text.matchAll(pattern));
-    if (matches.length > 0) {
-      // Take the LAST match (typically the final total at bottom of document)
-      const lastMatch = matches[matches.length - 1];
-      const rawAmount = lastMatch[1];
-      const normalizedAmount = /^\d{1,3}(?:\.\d{3})+,\d{2}$/.test(rawAmount) || /^\d+,\d{2}$/.test(rawAmount)
+    if (matches.length === 0) continue;
+    const amounts = new Set(matches.map(([, rawAmount]) => {
+      const normalized = /^\d{1,3}(?:\.\d{3})+,\d{2}$/.test(rawAmount) || /^\d+,\d{2}$/.test(rawAmount)
         ? rawAmount.replace(/\./g, '').replace(',', '.')
         : /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(rawAmount) ? rawAmount.replace(/,/g, '') : '';
-      const amount = Number(normalizedAmount);
-      if (normalizedAmount && Number.isFinite(amount)) {
-        result.totalAmount = amount;
-        break;
-      }
-    }
-  }
-
-  // Fallback: generic dollar amounts (only if no explicit total found)
-  if (result.totalAmount === null) {
-    const genericPatterns = [
-      /\$([\d,]+\.\d{2})/g, // Dollar amounts
-      /([\d,]+\.\d{2})\s*(?:USD|$)/gi,
-    ];
-
-    for (const pattern of genericPatterns) {
-      const matches = Array.from(text.matchAll(pattern));
-      if (matches.length > 0) {
-        // Take the largest amount as fallback
-        const amounts = matches.map(m => parseFloat(m[1].replace(/,/g, ''))).filter(n => !isNaN(n));
-        if (amounts.length > 0) {
-          result.totalAmount = Math.max(...amounts);
-          break;
-        }
-      }
-    }
+      return normalized ? Number(normalized) : NaN;
+    }));
+    const [amount] = amounts;
+    if (amounts.size === 1 && Number.isFinite(amount)) result.totalAmount = amount;
+    break;
   }
 
   // Document/Invoice number patterns
@@ -375,43 +352,22 @@ export function extractFieldsFromText(text: string): ExtractedDocumentFields {
  * Normalize date string to YYYY-MM-DD format
  */
 function normalizeDate(dateStr: string): string | null {
-  // Try multiple formats
-  const formats = [
-    /(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{4})/, // MM/DD/YYYY or DD/MM/YYYY
-    /(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})/, // YYYY/MM/DD
-    /(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2})/, // MM/DD/YY
-  ];
-
-  for (const format of formats) {
-    const match = dateStr.match(format);
-    if (match) {
-      let year: number, month: number, day: number;
-
-      if (match[3].length === 4) {
-        // MM/DD/YYYY or DD/MM/YYYY - assume US format MM/DD/YYYY
-        month = parseInt(match[1], 10);
-        day = parseInt(match[2], 10);
-        year = parseInt(match[3], 10);
-      } else if (match[1].length === 4) {
-        // YYYY/MM/DD
-        year = parseInt(match[1], 10);
-        month = parseInt(match[2], 10);
-        day = parseInt(match[3], 10);
-      } else {
-        // MM/DD/YY
-        month = parseInt(match[1], 10);
-        day = parseInt(match[2], 10);
-        year = 2000 + parseInt(match[3], 10);
-      }
-
-      // Validate
-      if (month >= 1 && month <= 12 && day >= 1 && day <= 31 && year >= 2000 && year <= 2100) {
-        return `${year}-${month.toString().padStart(2, '0')}-${day.toString().padStart(2, '0')}`;
-      }
-    }
+  const parts = dateStr.split(/[/.\-]/);
+  if (parts.length !== 3) return null;
+  const [first, second, third] = parts.map(Number);
+  let year: number;
+  let month: number;
+  let day: number;
+  if (parts[0].length === 4) {
+    [year, month, day] = [first, second, third];
+  } else {
+    year = parts[2].length === 2 ? 2000 + third : third;
+    if (first <= 12 && second <= 12 && first !== second) return null;
+    [month, day] = first > 12 ? [second, first] : [first, second];
   }
-
-  return null;
+  if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1) return null;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCMonth() === month - 1 ? date.toISOString().slice(0, 10) : null;
 }
 
 /**
@@ -741,7 +697,7 @@ export async function matchDocumentToTransactions(
   // All four signals are required before a candidate can be automatically matched.
   // Ambiguous requires top candidate >= 60 (but not qualifying as auto-match).
   // No-match is below 60.
-  const highConfidenceCount = results.filter(r => r.confidence >= 90).length;
+  const highConfidenceCount = results.filter(r => r.confidence >= HIGH_CONFIDENCE_CANDIDATE_SCORE).length;
 
   // Build candidate details with field-level comparisons
   const plausibleResults = results
@@ -755,7 +711,7 @@ export async function matchDocumentToTransactions(
   }));
 
   if (
-    bestMatch.confidence >= 90 && highConfidenceCount === 1 &&
+    bestMatch.confidence >= HIGH_CONFIDENCE_CANDIDATE_SCORE && highConfidenceCount === 1 &&
     bestMatch.signals.vendorMatch && bestMatch.signals.dateMatch &&
     bestMatch.signals.documentNumberMatch && bestMatch.signals.amountMatch &&
     (allowClaimedTransactionMatch || !claimedTransactionIds.has(bestMatch.transaction.txnId))
