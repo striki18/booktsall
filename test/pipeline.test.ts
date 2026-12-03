@@ -14,7 +14,7 @@
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 
 // Helper to create a chainable Supabase query builder mock
-const createSupabaseChain = (finalResult: any) => {
+const createSupabaseChain = (finalResult: unknown) => {
   const chain = {
     select: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
@@ -26,47 +26,68 @@ const createSupabaseChain = (finalResult: any) => {
   return chain;
 };
 
+const mocks = vi.hoisted(() => ({
+  addApprovedEvidenceItemsToPackage: vi.fn(),
+  applyStoredEvidenceReviewDecisions: vi.fn(),
+  buildQboEvidenceRegister: vi.fn(),
+  downloadDocument: vi.fn(),
+  downloadFile: vi.fn(),
+  generateAndSaveCsvs: vi.fn(),
+  generateZip: vi.fn(),
+  getAttachables: vi.fn(),
+  getRegisterEntries: vi.fn(),
+  getTransactions: vi.fn(),
+  normalizeAttachables: vi.fn(),
+  normalizeTransactionList: vi.fn(),
+  populateQboEvidenceRegister: vi.fn(),
+  processCollectionRequestDocuments: vi.fn(),
+  splitEvidenceRegister: vi.fn(),
+  updateRegisterForDocument: vi.fn(),
+  verifyZip: vi.fn(),
+  from: vi.fn(),
+}));
+
 // Mock all external dependencies at module boundaries
 vi.mock('../lib/quickbooks', () => ({
-  getTransactions: vi.fn(),
-  getAttachables: vi.fn(),
-  normalizeTransactionList: vi.fn(),
-  normalizeAttachables: vi.fn(),
+  getTransactions: mocks.getTransactions,
+  getAttachables: mocks.getAttachables,
+  normalizeTransactionList: mocks.normalizeTransactionList,
+  normalizeAttachables: mocks.normalizeAttachables,
 }));
 
 vi.mock('../lib/quickbooks-files', () => ({
-  downloadFile: vi.fn(),
+  downloadFile: mocks.downloadFile,
 }));
 
 vi.mock('../lib/qbo-evidence-register', () => ({
-  buildQboEvidenceRegister: vi.fn(),
-  applyStoredEvidenceReviewDecisions: vi.fn(),
-  populateQboEvidenceRegister: vi.fn(),
-  getRegisterEntries: vi.fn(),
-  updateRegisterForDocument: vi.fn(),
+  buildQboEvidenceRegister: mocks.buildQboEvidenceRegister,
+  applyStoredEvidenceReviewDecisions: mocks.applyStoredEvidenceReviewDecisions,
+  populateQboEvidenceRegister: mocks.populateQboEvidenceRegister,
+  getRegisterEntries: mocks.getRegisterEntries,
+  updateRegisterForDocument: mocks.updateRegisterForDocument,
 }));
 
 vi.mock('../lib/evidence-items-package', () => ({
-  addApprovedEvidenceItemsToPackage: vi.fn((entries) => Promise.resolve(entries)),
+  addApprovedEvidenceItemsToPackage: mocks.addApprovedEvidenceItemsToPackage,
 }));
 
 vi.mock('../lib/output', () =>({
-  generateAndSaveCsvs: vi.fn(),
-  splitEvidenceRegister: vi.fn(),
+  generateAndSaveCsvs: mocks.generateAndSaveCsvs,
+  splitEvidenceRegister: mocks.splitEvidenceRegister,
 }));
 
 vi.mock('../lib/zip', () => ({
-  generateZip: vi.fn(),
-  verifyZip: vi.fn(),
+  generateZip: mocks.generateZip,
+  verifyZip: mocks.verifyZip,
 }));
 
 vi.mock('../lib/document-extraction', () => ({
-  processCollectionRequestDocuments: vi.fn(),
-  downloadDocument: vi.fn(),
+  processCollectionRequestDocuments: mocks.processCollectionRequestDocuments,
+  downloadDocument: mocks.downloadDocument,
 }));
 
 vi.mock('../lib/supabase-admin', () => {
-  const mockFrom = vi.fn();
+  const mockFrom = mocks.from;
   return {
     supabaseAdmin: {
       from: mockFrom,
@@ -94,16 +115,28 @@ vi.mock('os', () => mockOs);
 vi.mock('path', () => mockPath);
 vi.mock('fs', () => mockFs);
 
-// Import mocked modules and the module under test
-import { getTransactions, getAttachables, normalizeTransactionList, normalizeAttachables } from '../lib/quickbooks';
-import { downloadFile } from '../lib/quickbooks-files';
-import { applyStoredEvidenceReviewDecisions, buildQboEvidenceRegister, populateQboEvidenceRegister, getRegisterEntries, updateRegisterForDocument } from '../lib/qbo-evidence-register';
-import { generateAndSaveCsvs, splitEvidenceRegister } from '../lib/output';
-import { generateZip, verifyZip } from '../lib/zip';
-import { processCollectionRequestDocuments, downloadDocument } from '../lib/document-extraction';
-import { supabaseAdmin } from '../lib/supabase-admin';
-import { addApprovedEvidenceItemsToPackage } from '../lib/evidence-items-package';
-import { generatePackage, PipelineResult } from '../lib/pipeline';
+import type { ClientEvidenceFile } from '../lib/zip';
+import { generatePackage } from '../lib/pipeline';
+
+const {
+  addApprovedEvidenceItemsToPackage,
+  applyStoredEvidenceReviewDecisions,
+  buildQboEvidenceRegister,
+  downloadDocument,
+  downloadFile,
+  generateAndSaveCsvs,
+  generateZip,
+  getAttachables,
+  getRegisterEntries,
+  getTransactions,
+  normalizeAttachables,
+  normalizeTransactionList,
+  populateQboEvidenceRegister,
+  processCollectionRequestDocuments,
+  splitEvidenceRegister,
+  updateRegisterForDocument,
+  verifyZip,
+} = mocks;
 
 describe('pipeline.ts - generatePackage', () => {
   const companyId = 'test_company_123';
@@ -111,20 +144,20 @@ describe('pipeline.ts - generatePackage', () => {
   const endDate = '2023-12-31';
 
   // Evidence documents storage for tests
-  let evidenceDocuments: Map<string, { data: any; error: any }> = new Map();
+  let evidenceDocuments: Map<string, { data: unknown; error: unknown }> = new Map();
 
   // Helper to set up supabase mock for a test
   const setupSupabaseMock = (options: {
-    inboxDocuments?: any;
-    collectionRequest?: any;
-    evidenceDocuments?: Map<string, any>;
+    inboxDocuments?: unknown;
+    collectionRequest?: unknown;
+    evidenceDocuments?: Map<string, { data: unknown; error: unknown }>;
   } = {}) => {
     const { inboxDocuments = { data: [], error: null }, collectionRequest = { data: null, error: null } } = options;
     evidenceDocuments = options.evidenceDocuments || new Map();
     
     let inboxDocCallCount = 1;
     
-    (supabaseAdmin.from as any).mockImplementation((table: string) => {
+    mocks.from.mockImplementation((table: string) => {
       if (table === 'inbox_documents') {
         inboxDocCallCount++;
         
@@ -133,15 +166,15 @@ describe('pipeline.ts - generatePackage', () => {
           return createSupabaseChain(inboxDocuments);
         } else {
           // Later calls: select('storage_path, filename').eq('id', matchedDocumentId).single()
+          let docId: string | undefined;
           const chain = {
             select: vi.fn().mockReturnThis(),
-            eq: vi.fn().mockImplementation(function(this: any, column: string, value: string) {
-              (this as any)._lastEqValue = value;
-              return this;
+            eq: vi.fn().mockImplementation((_column: string, value: string) => {
+              docId = value;
+              return chain;
             }),
-            single: vi.fn().mockImplementation(function(this: any) {
-              const docId = (this as any)._lastEqValue;
-              const doc = evidenceDocuments.get(docId);
+            single: vi.fn().mockImplementation(() => {
+              const doc = docId === undefined ? undefined : evidenceDocuments.get(docId);
               return Promise.resolve(doc || { data: null, error: { message: 'Not found' } });
             }),
           };
@@ -162,28 +195,28 @@ describe('pipeline.ts - generatePackage', () => {
     evidenceDocuments.clear();
     
     // Default successful mocks
-    (getTransactions as any).mockResolvedValue({ QueryResponse: { Transaction: [] } });
-    (getAttachables as any).mockResolvedValue({ QueryResponse: { Attachable: [] } });
-    (normalizeTransactionList as any).mockReturnValue([]);
-    (normalizeAttachables as any).mockReturnValue([]);
-    (populateQboEvidenceRegister as any).mockResolvedValue(undefined);
-    (getRegisterEntries as any).mockResolvedValue([]);
-    (buildQboEvidenceRegister as any).mockImplementation(async () => getRegisterEntries(companyId, undefined, startDate, endDate));
-    (applyStoredEvidenceReviewDecisions as any).mockImplementation(async (entries: any[]) => entries);
-    (addApprovedEvidenceItemsToPackage as any).mockImplementation(async (entries: any[]) => entries);
-    (updateRegisterForDocument as any).mockResolvedValue(undefined);
-    (splitEvidenceRegister as any).mockReturnValue({ missingEntries: [], matchedEntries: [] });
-    (generateAndSaveCsvs as any).mockResolvedValue({
+    getTransactions.mockResolvedValue({ QueryResponse: { Transaction: [] } });
+    getAttachables.mockResolvedValue({ QueryResponse: { Attachable: [] } });
+    normalizeTransactionList.mockReturnValue([]);
+    normalizeAttachables.mockReturnValue([]);
+    populateQboEvidenceRegister.mockResolvedValue(undefined);
+    getRegisterEntries.mockResolvedValue([]);
+    buildQboEvidenceRegister.mockImplementation(async () => getRegisterEntries(companyId, undefined, startDate, endDate));
+    applyStoredEvidenceReviewDecisions.mockImplementation(async (entries: unknown[]) => entries);
+    addApprovedEvidenceItemsToPackage.mockImplementation(async (entries: unknown[]) => entries);
+    updateRegisterForDocument.mockResolvedValue(undefined);
+    splitEvidenceRegister.mockReturnValue({ missingEntries: [], matchedEntries: [] });
+    generateAndSaveCsvs.mockResolvedValue({
       evidenceRegisterPath: '/tmp/evidence_register.csv',
       missingDocumentsPath: '/tmp/missing_documents.csv',
       matchedCount: 0,
       missingCount: 0,
     });
-    (generateZip as any).mockResolvedValue('/tmp/audit_package.zip');
-    (verifyZip as any).mockResolvedValue({ zipCreated: true, filenameValid: true, validArchive: true, attachmentsPresent: true, evidenceRegisterPresent: true, missingDocumentsPresent: true, packageManifestPresent: true, manifestReadable: true, manifestFilesPresent: true, manifestHashesValid: true, attachmentsNonEmpty: true, csvReadable: true, noExpectedFilesMissing: true, noUnexpectedFiles: true, contentsMatchSource: true, errors: [] });
-    (processCollectionRequestDocuments as any).mockResolvedValue([]);
-    (downloadDocument as any).mockResolvedValue(Buffer.from('test document'));
-    (downloadFile as any).mockResolvedValue({ success: true, filePath: '/tmp/receipt.pdf' });
+    generateZip.mockResolvedValue('/tmp/audit_package.zip');
+    verifyZip.mockResolvedValue({ zipCreated: true, filenameValid: true, validArchive: true, attachmentsPresent: true, evidenceRegisterPresent: true, missingDocumentsPresent: true, packageManifestPresent: true, manifestReadable: true, manifestFilesPresent: true, manifestHashesValid: true, attachmentsNonEmpty: true, csvReadable: true, noExpectedFilesMissing: true, noUnexpectedFiles: true, contentsMatchSource: true, errors: [] });
+    processCollectionRequestDocuments.mockResolvedValue([]);
+    downloadDocument.mockResolvedValue(Buffer.from('test document'));
+    downloadFile.mockResolvedValue({ success: true, filePath: '/tmp/receipt.pdf' });
     
     // Default fs mocks - use the mocked module
     mockFs.mkdtempSync.mockReturnValue('/tmp/auditready-qbo-attachments-test');
@@ -266,10 +299,10 @@ describe('pipeline.ts - generatePackage', () => {
         },
       ];
 
-      (normalizeTransactionList as any).mockReturnValue(mockTransactions);
-      (normalizeAttachables as any).mockReturnValue(mockAttachables);
-      (getRegisterEntries as any).mockResolvedValue(mockRegisterEntries);
-      (splitEvidenceRegister as any).mockReturnValue({ missingEntries: [], matchedEntries: mockRegisterEntries });
+      normalizeTransactionList.mockReturnValue(mockTransactions);
+      normalizeAttachables.mockReturnValue(mockAttachables);
+      getRegisterEntries.mockResolvedValue(mockRegisterEntries);
+      splitEvidenceRegister.mockReturnValue({ missingEntries: [], matchedEntries: mockRegisterEntries });
       
       // Set up evidence document
       evidenceDocuments.set('doc_1', { data: { storage_path: 'path/doc_1.pdf', filename: 'receipt.pdf' }, error: null });
@@ -295,9 +328,9 @@ describe('pipeline.ts - generatePackage', () => {
         { qboTxnId: null, qboTxnType: null, qboTxnDate: null, qboTxnVendor: null, qboTxnAmount: null, qboTxnDocNumber: null, attachableId: null, attachmentFilename: 'pending.pdf', registerState: 'REVIEW_REQUIRED', matchedDocumentId: 'doc-pending', reviewCandidateTxnIds: ['txn-1'] },
         { qboTxnId: 'txn-1', qboTxnType: 'Bill', qboTxnDate: '2023-06-15', qboTxnVendor: 'Vendor A', qboTxnAmount: 100, qboTxnDocNumber: 'INV-001', attachableId: null, attachmentFilename: 'rejected.pdf', registerState: 'REVIEW_REQUIRED', matchedDocumentId: 'doc-rejected', reviewCandidateTxnIds: ['txn-1'], humanApproved: false, reviewDecision: { action: 'reject_match', selected_qbo_txn_id: null, reviewer_user_id: 'reviewer-1', created_at: '2026-11-01T00:00:00Z', rationale: 'Not this transaction' } },
       ];
-      (buildQboEvidenceRegister as any).mockResolvedValue(registerRows);
-      (applyStoredEvidenceReviewDecisions as any).mockResolvedValue(registerRows);
-      const docs = new Map<string, any>([
+      buildQboEvidenceRegister.mockResolvedValue(registerRows);
+      applyStoredEvidenceReviewDecisions.mockResolvedValue(registerRows);
+      const docs = new Map<string, { data: unknown; error: unknown }>([
         ['doc-primary', { data: { storage_path: 'inbox/realm/doc-primary/primary.pdf', filename: 'primary.pdf' }, error: null }],
         ['doc-approved', { data: { storage_path: 'inbox/realm/doc-approved/approved-extra.pdf', filename: 'approved-extra.pdf' }, error: null }],
         ['doc-pending', { data: { storage_path: 'inbox/realm/doc-pending/pending.pdf', filename: 'pending.pdf' }, error: null }],
@@ -317,7 +350,7 @@ describe('pipeline.ts - generatePackage', () => {
         expect.objectContaining({ matchedDocumentId: 'doc-primary' }),
         expect.objectContaining({ matchedDocumentId: 'doc-approved' }),
       ]), expect.any(Array), expect.objectContaining({ cover: expect.any(Buffer), appendix: expect.any(Buffer) }));
-      const csvRows = (generateAndSaveCsvs as any).mock.calls[0][0];
+      const csvRows = generateAndSaveCsvs.mock.calls[0][0];
       expect(csvRows).toEqual(expect.arrayContaining([
         expect.objectContaining({ matchedDocumentId: 'doc-approved', humanApproved: true, reviewDecision: expect.objectContaining({ action: 'assign_transaction' }) }),
         expect.objectContaining({ matchedDocumentId: 'doc-rejected', humanApproved: false, reviewDecision: expect.objectContaining({ action: 'reject_match' }) }),
@@ -336,10 +369,10 @@ describe('pipeline.ts - generatePackage', () => {
         reviewDecision: { action: 'approve_additional', selected_qbo_txn_id: 'txn-1', reviewer_user_id: 'reviewer-1', created_at: '2026-11-02T00:00:00Z', rationale: 'Confirmed' },
         reviewHistory: [{ id: 'event-2', action: 'approve_additional' }],
       };
-      (buildQboEvidenceRegister as any).mockResolvedValue([primary]);
-      (applyStoredEvidenceReviewDecisions as any).mockResolvedValue([primary]);
-      (addApprovedEvidenceItemsToPackage as any).mockResolvedValue([primary, additional]);
-      const docs = new Map<string, any>([
+      buildQboEvidenceRegister.mockResolvedValue([primary]);
+      applyStoredEvidenceReviewDecisions.mockResolvedValue([primary]);
+      addApprovedEvidenceItemsToPackage.mockResolvedValue([primary, additional]);
+      const docs = new Map<string, { data: unknown; error: unknown }>([
         ['doc-primary', { data: { storage_path: 'inbox/realm/doc-primary/primary.pdf', filename: 'primary.pdf' }, error: null }],
         ['doc-additional', { data: { storage_path: 'inbox/realm/doc-additional/approved-extra.pdf', filename: 'approved-extra.pdf' }, error: null }],
       ]);
@@ -365,13 +398,13 @@ describe('pipeline.ts - generatePackage', () => {
     it('should correctly sequence all stages (getRegisterEntries called twice)', async () => {
       const callOrder: string[] = [];
       
-      (getTransactions as any).mockImplementation(async () => { callOrder.push('getTransactions'); return { QueryResponse: { Transaction: [] } }; });
-      (getAttachables as any).mockImplementation(async () => { callOrder.push('getAttachables'); return { QueryResponse: { Attachable: [] } }; });
-      (buildQboEvidenceRegister as any).mockImplementation(async () => { callOrder.push('buildQboEvidenceRegister'); return []; });
-      (applyStoredEvidenceReviewDecisions as any).mockImplementation(async (entries: any[]) => { callOrder.push('applyStoredEvidenceReviewDecisions'); return entries; });
-      (addApprovedEvidenceItemsToPackage as any).mockImplementation(async (entries: any[]) => { callOrder.push('addApprovedEvidenceItemsToPackage'); return entries; });
-      (generateAndSaveCsvs as any).mockImplementation(async () => { callOrder.push('generateAndSaveCsvs'); return { evidenceRegisterPath: '', missingDocumentsPath: '', matchedCount: 0, missingCount: 0 }; });
-      (generateZip as any).mockImplementation(async () => { callOrder.push('generateZip'); return '/tmp/test.zip'; });
+      getTransactions.mockImplementation(async () => { callOrder.push('getTransactions'); return { QueryResponse: { Transaction: [] } }; });
+      getAttachables.mockImplementation(async () => { callOrder.push('getAttachables'); return { QueryResponse: { Attachable: [] } }; });
+      buildQboEvidenceRegister.mockImplementation(async () => { callOrder.push('buildQboEvidenceRegister'); return []; });
+      applyStoredEvidenceReviewDecisions.mockImplementation(async (entries: unknown[]) => { callOrder.push('applyStoredEvidenceReviewDecisions'); return entries; });
+      addApprovedEvidenceItemsToPackage.mockImplementation(async (entries: unknown[]) => { callOrder.push('addApprovedEvidenceItemsToPackage'); return entries; });
+      generateAndSaveCsvs.mockImplementation(async () => { callOrder.push('generateAndSaveCsvs'); return { evidenceRegisterPath: '', missingDocumentsPath: '', matchedCount: 0, missingCount: 0 }; });
+      generateZip.mockImplementation(async () => { callOrder.push('generateZip'); return '/tmp/test.zip'; });
 
       await generatePackage(companyId, startDate, endDate);
 
@@ -430,8 +463,8 @@ describe('pipeline.ts - generatePackage', () => {
         },
       ];
 
-      (getRegisterEntries as any).mockResolvedValue(mockRegisterEntries);
-      (splitEvidenceRegister as any).mockReturnValue({
+      getRegisterEntries.mockResolvedValue(mockRegisterEntries);
+      splitEvidenceRegister.mockReturnValue({
         missingEntries: [mockRegisterEntries[0]],
         matchedEntries: [mockRegisterEntries[1]],
       });
@@ -473,7 +506,7 @@ describe('pipeline.ts - generatePackage', () => {
         },
       ];
 
-      (getRegisterEntries as any).mockResolvedValue(mockRegisterEntries);
+      getRegisterEntries.mockResolvedValue(mockRegisterEntries);
       
       // Set up evidence document
       evidenceDocuments.set('doc_1', { data: { storage_path: 'path/doc_1.pdf', filename: 'wrong_receipt.pdf' }, error: null });
@@ -512,7 +545,7 @@ describe('pipeline.ts - generatePackage', () => {
         },
       ];
 
-      (getRegisterEntries as any).mockResolvedValue(mockRegisterEntries);
+      getRegisterEntries.mockResolvedValue(mockRegisterEntries);
       
       // Set up evidence document
       evidenceDocuments.set('doc_1', { data: { storage_path: 'path/doc_1.pdf', filename: 'receipt.pdf' }, error: null });
@@ -530,7 +563,7 @@ describe('pipeline.ts - generatePackage', () => {
 
   describe('QuickBooks download failures', () => {
     it('should handle Transaction Retrieval failure', async () => {
-      (getTransactions as any).mockRejectedValue(new Error('QuickBooks API error: Invalid token'));
+      getTransactions.mockRejectedValue(new Error('QuickBooks API error: Invalid token'));
 
       const result = await generatePackage(companyId, startDate, endDate);
 
@@ -541,7 +574,7 @@ describe('pipeline.ts - generatePackage', () => {
     });
 
     it('should handle Attachable Retrieval failure', async () => {
-      (getAttachables as any).mockRejectedValue(new Error('QuickBooks API error: Rate limited'));
+      getAttachables.mockRejectedValue(new Error('QuickBooks API error: Rate limited'));
 
       const result = await generatePackage(companyId, startDate, endDate);
 
@@ -572,8 +605,8 @@ describe('pipeline.ts - generatePackage', () => {
         },
       ];
 
-      (getRegisterEntries as any).mockResolvedValue(mockRegisterEntries);
-      (downloadFile as any).mockResolvedValue({ success: false, error: 'Download failed: Not found' });
+      getRegisterEntries.mockResolvedValue(mockRegisterEntries);
+      downloadFile.mockResolvedValue({ success: false, error: 'Download failed: Not found' });
 
       const result = await generatePackage(companyId, startDate, endDate);
 
@@ -605,8 +638,8 @@ describe('pipeline.ts - generatePackage', () => {
         },
       ];
 
-      (getRegisterEntries as any).mockResolvedValue(mockRegisterEntries);
-      (downloadFile as any).mockResolvedValue({ success: true, filePath: '/tmp/empty.pdf' });
+      getRegisterEntries.mockResolvedValue(mockRegisterEntries);
+      downloadFile.mockResolvedValue({ success: true, filePath: '/tmp/empty.pdf' });
       mockFs.readFileSync.mockReturnValue(Buffer.from('')); // Empty buffer
 
       const result = await generatePackage(companyId, startDate, endDate);
@@ -620,7 +653,7 @@ describe('pipeline.ts - generatePackage', () => {
 
   describe('ZIP generation and verification failures', () => {
     it('should handle ZIP generation failure', async () => {
-      (generateZip as any).mockRejectedValue(new Error('ZIP creation failed: Disk full'));
+      generateZip.mockRejectedValue(new Error('ZIP creation failed: Disk full'));
 
       const result = await generatePackage(companyId, startDate, endDate);
 
@@ -630,7 +663,7 @@ describe('pipeline.ts - generatePackage', () => {
     });
 
     it('should fail pipeline verification when an evidence hash is invalid', async () => {
-      (verifyZip as any).mockResolvedValue({
+      verifyZip.mockResolvedValue({
         zipCreated: true, filenameValid: true, validArchive: true, attachmentsPresent: true,
         evidenceRegisterPresent: true, missingDocumentsPresent: true, packageManifestPresent: true,
         manifestReadable: true, manifestFilesPresent: true, manifestHashesValid: false,
@@ -643,7 +676,7 @@ describe('pipeline.ts - generatePackage', () => {
       expect(verifyZip).toHaveBeenCalledWith('/tmp/audit_package.zip', companyId, startDate, endDate);
       expect(result.success).toBe(false);
       expect(result.error?.stage).toBe('ZIP Verification');
-      expect(result.error?.details.errors).toContain('Evidence file hash mismatch');
+      expect(result.error?.details).toMatchObject({ errors: expect.arrayContaining(['Evidence file hash mismatch']) });
     });
     it('should verify ZIP file size after generation', async () => {
       mockFs.statSync.mockReturnValue({ size: 2048576 }); // 2MB
@@ -669,7 +702,7 @@ describe('pipeline.ts - generatePackage', () => {
 
   describe('Structured error handling and cleanup', () => {
     it('should handle Evidence Register Matching failure', async () => {
-      (buildQboEvidenceRegister as any).mockRejectedValue(new Error('QBO data retrieval failed'));
+      buildQboEvidenceRegister.mockRejectedValue(new Error('QBO data retrieval failed'));
 
       const result = await generatePackage(companyId, startDate, endDate);
 
@@ -679,7 +712,7 @@ describe('pipeline.ts - generatePackage', () => {
     });
 
     it('should handle Evidence CSV Generation failure', async () => {
-      (generateAndSaveCsvs as any).mockRejectedValue(new Error('CSV write permission denied'));
+      generateAndSaveCsvs.mockRejectedValue(new Error('CSV write permission denied'));
 
       const result = await generatePackage(companyId, startDate, endDate);
 
@@ -718,7 +751,7 @@ describe('pipeline.ts - generatePackage', () => {
         },
       ];
 
-      (getRegisterEntries as any).mockResolvedValue(mockRegisterEntries);
+      getRegisterEntries.mockResolvedValue(mockRegisterEntries);
       
       // Set up evidence document to return error
       evidenceDocuments.set('doc_1', { data: null, error: { message: 'Not found' } });
@@ -763,8 +796,8 @@ describe('pipeline.ts - generatePackage', () => {
         },
       ];
 
-      (getRegisterEntries as any).mockResolvedValue(mockRegisterEntries);
-      (downloadFile as any).mockResolvedValue({ success: true, filePath: '/tmp/receipt.pdf' });
+      getRegisterEntries.mockResolvedValue(mockRegisterEntries);
+      downloadFile.mockResolvedValue({ success: true, filePath: '/tmp/receipt.pdf' });
 
       await generatePackage(companyId, startDate, endDate);
 
@@ -800,8 +833,8 @@ describe('pipeline.ts - generatePackage', () => {
         },
       ];
 
-      (getRegisterEntries as any).mockResolvedValue(mockRegisterEntries);
-      (downloadFile as any).mockResolvedValue({ success: true, filePath: '/tmp/receipt.pdf' });
+      getRegisterEntries.mockResolvedValue(mockRegisterEntries);
+      downloadFile.mockResolvedValue({ success: true, filePath: '/tmp/receipt.pdf' });
 
       const result = await generatePackage(companyId, startDate, endDate);
 
@@ -810,7 +843,7 @@ describe('pipeline.ts - generatePackage', () => {
     });
 
     it('should handle unexpected errors in pipeline', async () => {
-      (getTransactions as any).mockImplementation(() => {
+      getTransactions.mockImplementation(() => {
         throw new Error('Unexpected runtime error');
       });
 
@@ -891,10 +924,10 @@ describe('pipeline.ts - generatePackage', () => {
         },
       ];
 
-      (normalizeTransactionList as any).mockReturnValue(mockTransactions);
-      (normalizeAttachables as any).mockReturnValue(mockAttachables);
-      (getRegisterEntries as any).mockResolvedValue(mockRegisterEntries);
-      (splitEvidenceRegister as any).mockReturnValue({
+      normalizeTransactionList.mockReturnValue(mockTransactions);
+      normalizeAttachables.mockReturnValue(mockAttachables);
+      getRegisterEntries.mockResolvedValue(mockRegisterEntries);
+      splitEvidenceRegister.mockReturnValue({
         missingEntries: [mockRegisterEntries[2]],
         matchedEntries: [mockRegisterEntries[0], mockRegisterEntries[1]],
       });
@@ -978,8 +1011,8 @@ describe('pipeline.ts - generatePackage', () => {
         },
       ];
 
-      (getRegisterEntries as any).mockResolvedValue(mockRegisterEntries);
-      (downloadFile as any).mockResolvedValue({ success: true, filePath: '/tmp/receipt.pdf' });
+      getRegisterEntries.mockResolvedValue(mockRegisterEntries);
+      downloadFile.mockResolvedValue({ success: true, filePath: '/tmp/receipt.pdf' });
       mockFs.readFileSync.mockReturnValue(Buffer.from('test content'));
 
       const result = await generatePackage(companyId, startDate, endDate);
@@ -992,8 +1025,8 @@ describe('pipeline.ts - generatePackage', () => {
 
   describe('Edge cases', () => {
     it('should handle empty transaction list', async () => {
-      (normalizeTransactionList as any).mockReturnValue([]);
-      (normalizeAttachables as any).mockReturnValue([]);
+      normalizeTransactionList.mockReturnValue([]);
+      normalizeAttachables.mockReturnValue([]);
 
       const result = await generatePackage(companyId, startDate, endDate);
 
@@ -1055,8 +1088,8 @@ describe('pipeline.ts - generatePackage', () => {
         },
       ];
 
-      (getRegisterEntries as any).mockResolvedValue(mockRegisterEntries);
-      (downloadDocument as any)
+      getRegisterEntries.mockResolvedValue(mockRegisterEntries);
+      downloadDocument
         .mockResolvedValueOnce(Buffer.from('doc 1 content'))
         .mockRejectedValueOnce(new Error('Document not found in storage'));
       
@@ -1117,8 +1150,8 @@ describe('pipeline.ts - generatePackage', () => {
         },
       ];
 
-      (getRegisterEntries as any).mockResolvedValue(mockRegisterEntries);
-      (downloadFile as any).mockResolvedValue({ success: true, filePath: '/tmp/receipt.pdf' });
+      getRegisterEntries.mockResolvedValue(mockRegisterEntries);
+      downloadFile.mockResolvedValue({ success: true, filePath: '/tmp/receipt.pdf' });
       mockFs.readFileSync.mockReturnValue(Buffer.from('test content'));
 
       const result = await generatePackage(companyId, startDate, endDate);
@@ -1193,8 +1226,8 @@ describe('pipeline.ts - generatePackage', () => {
         },
       ];
 
-      (getRegisterEntries as any).mockResolvedValue(mockRegisterEntries);
-      (downloadFile as any).mockResolvedValue({ success: true, filePath: '/tmp/qbo_receipt.pdf' });
+      getRegisterEntries.mockResolvedValue(mockRegisterEntries);
+      downloadFile.mockResolvedValue({ success: true, filePath: '/tmp/qbo_receipt.pdf' });
       mockFs.readFileSync.mockReturnValue(Buffer.from('qbo attachment content'));
       
       // Set up evidence documents for client-uploaded
@@ -1212,25 +1245,25 @@ describe('pipeline.ts - generatePackage', () => {
       expect(generateZip).toHaveBeenCalled();
       
       // Capture the successfulEvidenceFiles argument passed to generateZip
-      const zipCall = (generateZip as any).mock.calls[0];
+      const zipCall = generateZip.mock.calls[0];
       const successfulEvidenceFiles = zipCall[3]; // 4th argument
       
       // Verify we have 3 files total (2 client + 1 QBO-side, deduped)
       expect(successfulEvidenceFiles.length).toBe(3);
       
       // Verify client-uploaded evidence files are present with their original filenames
-      const clientFile1 = successfulEvidenceFiles.find((f: any) => f.matchedDocumentId === 'doc_client_1');
+      const clientFile1 = successfulEvidenceFiles.find((f: ClientEvidenceFile) => f.matchedDocumentId === 'doc_client_1');
       expect(clientFile1).toBeDefined();
       expect(clientFile1.fileName).toBe('client_receipt.pdf');
       expect(clientFile1.buffer).toBeInstanceOf(Buffer);
       
-      const clientFile2 = successfulEvidenceFiles.find((f: any) => f.matchedDocumentId === 'doc_client_2');
+      const clientFile2 = successfulEvidenceFiles.find((f: ClientEvidenceFile) => f.matchedDocumentId === 'doc_client_2');
       expect(clientFile2).toBeDefined();
       expect(clientFile2.fileName).toBe('client_invoice.pdf');
       expect(clientFile2.buffer).toBeInstanceOf(Buffer);
       
       // Verify QBO-side attachment is present with synthetic matchedDocumentId and generated filename
-      const qboFile = successfulEvidenceFiles.find((f: any) => f.matchedDocumentId === 'qbo-att_qbo_1');
+      const qboFile = successfulEvidenceFiles.find((f: ClientEvidenceFile) => f.matchedDocumentId === 'qbo-att_qbo_1');
       expect(qboFile).toBeDefined();
       expect(qboFile.matchedDocumentId).toBe('qbo-att_qbo_1');
       // The filename should be built using buildQboZipFileName: {txnType}_{txnId}_{vendor}_{date}_{sanitizedFilename}
@@ -1280,7 +1313,7 @@ describe('pipeline.ts - generatePackage', () => {
         },
       ];
 
-      (getRegisterEntries as any).mockResolvedValue(mockRegisterEntries);
+      getRegisterEntries.mockResolvedValue(mockRegisterEntries);
       
       // Set up evidence document
       evidenceDocuments.set('doc_shared', { data: { storage_path: 'path/doc_shared.pdf', filename: 'shared_receipt.pdf' }, error: null });
@@ -1296,7 +1329,7 @@ describe('pipeline.ts - generatePackage', () => {
       expect(generateZip).toHaveBeenCalled();
       
       // Capture the successfulEvidenceFiles argument passed to generateZip
-      const zipCall = (generateZip as any).mock.calls[0];
+      const zipCall = generateZip.mock.calls[0];
       const successfulEvidenceFiles = zipCall[3];
       
       // Should only have 1 entry for the shared document (deduplicated by matchedDocumentId)
@@ -1350,12 +1383,10 @@ describe('pipeline.ts - generatePackage', () => {
         },
       ];
 
-      (getRegisterEntries as any).mockResolvedValue(mockRegisterEntries);
+      getRegisterEntries.mockResolvedValue(mockRegisterEntries);
       
       // Mock downloadFile to return different content for each attachableId
-      let downloadCallCount = 0;
-      (downloadFile as any).mockImplementation(async (attachableId: string) => {
-        downloadCallCount++;
+      downloadFile.mockImplementation(async (attachableId: string) => {
         return { success: true, filePath: `/tmp/${attachableId}.pdf` };
       });
       
@@ -1373,15 +1404,15 @@ describe('pipeline.ts - generatePackage', () => {
       
       // Verify generateZip was called with both files
       expect(generateZip).toHaveBeenCalled();
-      const zipCall = (generateZip as any).mock.calls[0];
+      const zipCall = generateZip.mock.calls[0];
       const successfulEvidenceFiles = zipCall[3];
       
       // Should have 2 QBO-side entries (different attachableIds, not deduped)
       expect(successfulEvidenceFiles.length).toBe(2);
       
       // Both should have synthetic matchedDocumentIds based on their attachableIds
-      const file1 = successfulEvidenceFiles.find((f: any) => f.matchedDocumentId === 'qbo-att_1');
-      const file2 = successfulEvidenceFiles.find((f: any) => f.matchedDocumentId === 'qbo-att_2');
+      const file1 = successfulEvidenceFiles.find((f: ClientEvidenceFile) => f.matchedDocumentId === 'qbo-att_1');
+      const file2 = successfulEvidenceFiles.find((f: ClientEvidenceFile) => f.matchedDocumentId === 'qbo-att_2');
       
       expect(file1).toBeDefined();
       expect(file2).toBeDefined();
@@ -1440,8 +1471,8 @@ describe('pipeline.ts - generatePackage', () => {
         },
       ];
 
-      (getRegisterEntries as any).mockResolvedValue(mockRegisterEntries);
-      (downloadFile as any).mockResolvedValue({ success: true, filePath: '/tmp/qbo_receipt.pdf' });
+      getRegisterEntries.mockResolvedValue(mockRegisterEntries);
+      downloadFile.mockResolvedValue({ success: true, filePath: '/tmp/qbo_receipt.pdf' });
       mockFs.readFileSync.mockReturnValue(Buffer.from('qbo attachment content'));
       
       // Set up evidence document for client upload
@@ -1456,19 +1487,19 @@ describe('pipeline.ts - generatePackage', () => {
 
       // Verify generateZip was called with both files
       expect(generateZip).toHaveBeenCalled();
-      const zipCall = (generateZip as any).mock.calls[0];
+      const zipCall = generateZip.mock.calls[0];
       const successfulEvidenceFiles = zipCall[3];
       
       // Should have 2 entries
       expect(successfulEvidenceFiles.length).toBe(2);
       
       // Client file keeps original name
-      const clientFile = successfulEvidenceFiles.find((f: any) => f.matchedDocumentId === 'doc_client');
+      const clientFile = successfulEvidenceFiles.find((f: ClientEvidenceFile) => f.matchedDocumentId === 'doc_client');
       expect(clientFile).toBeDefined();
       expect(clientFile.fileName).toBe('receipt.pdf');
       
       // QBO file gets prefixed with transaction metadata
-      const qboFile = successfulEvidenceFiles.find((f: any) => f.matchedDocumentId === 'qbo-att_qbo');
+      const qboFile = successfulEvidenceFiles.find((f: ClientEvidenceFile) => f.matchedDocumentId === 'qbo-att_qbo');
       expect(qboFile).toBeDefined();
       expect(qboFile.fileName).toMatch(/^Invoice_txn_2_Vendor B_20230616_receipt\.pdf$/);
       

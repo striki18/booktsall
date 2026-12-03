@@ -6,13 +6,28 @@
 import { generateEvidenceRegisterCsv, generateMissingReportCsv } from './csv';
 import * as fs from 'fs';
 import * as path from 'path';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { tmpdir } from 'node:os';
+
+const packageWorkspace = new AsyncLocalStorage<string>();
+
+export async function withPackageWorkspace<T>(build: () => Promise<T>): Promise<T> {
+  const workspace = await fs.promises.mkdtemp(path.join(/* turbopackIgnore: true */ tmpdir(), 'zevidt-package-'));
+  try {
+    return await packageWorkspace.run(workspace, build);
+  } finally {
+    await fs.promises.rm(workspace, { recursive: true, force: true }).catch(() => {
+      console.warn('Package scratch cleanup failed');
+    });
+  }
+}
 
 /**
  * Get the company output directory path.
  * Uses a dedicated output folder in the project root.
  */
 export function getCompanyOutputDir(companyName?: string): string {
-  const baseDir = process.cwd();
+  const baseDir = packageWorkspace.getStore() ?? process.cwd();
   const safeCompanyName = (companyName || 'company').replace(/[^a-zA-Z0-9_-]/g, '_');
   return path.join(baseDir, 'output', safeCompanyName);
 }
@@ -36,9 +51,15 @@ export function ensureOutputDir(companyName?: string): string {
  * @param register - Register entries from QBO evidence register
  * @returns Object with allEntries (for evidence_register.csv) and missingEntries (for missing_documents.csv)
  */
-export function splitEvidenceRegister(register: any[]): {
-  allEntries: any[];
-  missingEntries: any[]
+type RegisterRow = {
+  registerState: string;
+  qboTxnId?: string | number | null;
+  reviewCandidateTxnIds?: readonly unknown[] | null;
+};
+
+export function splitEvidenceRegister<T extends RegisterRow>(register: T[]): {
+  allEntries: T[];
+  missingEntries: T[]
 } {
   // MATCHED, REVIEW_REQUIRED, WRONG_MATCHED go to evidence_register.csv
   const allEntries = register.filter(entry => (
@@ -58,7 +79,7 @@ export function splitEvidenceRegister(register: any[]): {
  * Returns the file paths of the generated CSVs.
  */
 export async function generateAndSaveCsvs(
-  register: any[],
+  register: RegisterRow[],
   companyName?: string,
   startDate?: string,
   endDate?: string
@@ -68,6 +89,9 @@ export async function generateAndSaveCsvs(
   matchedCount: number;
   missingCount: number;
 }> {
+  // Date ranges are used by callers to define the register before export.
+  void startDate;
+  void endDate;
   // Split register into all entries and missing entries
   const { allEntries, missingEntries } = splitEvidenceRegister(register);
 
@@ -97,7 +121,7 @@ export async function generateAndSaveCsvs(
 /**
  * Read and parse a CSV file for verification.
  */
-export function readCsv(filePath: string): any[] {
+export function readCsv(filePath: string): Record<string, string>[] {
   if (!fs.existsSync(filePath)) {
     throw new Error(`CSV file not found: ${filePath}`);
   }
@@ -129,7 +153,7 @@ export function readCsv(filePath: string): any[] {
     }
     values.push(current);
     
-    const obj: any = {};
+    const obj: Record<string, string> = {};
     headers.forEach((header, idx) => {
       obj[header] = values[idx] ?? '';
     });

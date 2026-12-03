@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ requireAuthContext: vi.fn(), download: vi.fn(), storageFrom: vi.fn(), single: vi.fn() }));
+const mocks = vi.hoisted(() => ({ requireAuthContext: vi.fn(), download: vi.fn(), sign: vi.fn(), storageFrom: vi.fn(), single: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ requireAuthContext: mocks.requireAuthContext, requireAuth: vi.fn() }));
 vi.mock('@/lib/supabase-admin', () => ({ supabaseAdmin: { storage: { from: mocks.storageFrom } } }));
 
@@ -12,11 +12,34 @@ beforeEach(() => {
   const query = { select: vi.fn(() => query), eq: vi.fn(() => query), single: mocks.single };
   mocks.requireAuthContext.mockResolvedValue({ realmId: 'realm-1', user: { id: 'u1' }, supabase: { from: vi.fn(() => query) } });
   mocks.single.mockResolvedValue({ data: { id: packageId, realm_id: 'realm-1', status: 'complete', zip_path: `packages/realm-1/${packageId}/package.zip`, filename: 'package.zip' }, error: null });
-  mocks.storageFrom.mockReturnValue({ download: mocks.download });
+  mocks.storageFrom.mockReturnValue({ download: mocks.download, createSignedUrl: mocks.sign });
   mocks.download.mockResolvedValue({ data: new Blob([Buffer.from('zip-bytes')]), error: null });
 });
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe('generated package download authorization', () => {
+  it('redirects hosted downloads to short-lived private Storage URLs', async () => {
+    vi.stubEnv('VERCEL', '1');
+    const signedUrl = 'https://storage.example.test/signed/package.zip';
+    mocks.sign.mockResolvedValue({ data: { signedUrl }, error: null });
+    const response = await GET(new Request(`http://localhost/api/download?packageId=${packageId}`) as never);
+    expect(response.status).toBe(307);
+    expect(response.headers.get('Location')).toBe(signedUrl);
+    expect(response.headers.get('Cache-Control')).toContain('no-store');
+    expect(mocks.sign).toHaveBeenCalledWith(`packages/realm-1/${packageId}/package.zip`, 60, { download: 'package.zip' });
+    expect(mocks.download).not.toHaveBeenCalled();
+  });
+
+  it('never signs a hosted path outside the authorized package folder', async () => {
+    vi.stubEnv('VERCEL', '1');
+    mocks.single.mockResolvedValue({ data: { id: packageId, realm_id: 'realm-1', status: 'complete', zip_path: 'packages/another-company/package.zip', filename: 'package.zip' }, error: null });
+    const response = await GET(new Request(`http://localhost/api/download?packageId=${packageId}`) as never);
+    expect(response.status).toBe(409);
+    expect(mocks.sign).not.toHaveBeenCalled();
+    expect(mocks.download).not.toHaveBeenCalled();
+  });
+
   it('downloads only the package owned by the authenticated realm', async () => {
     const response = await GET(new Request(`http://localhost/api/download?packageId=${packageId}`) as never);
     const bytes = Buffer.from(await response.arrayBuffer());

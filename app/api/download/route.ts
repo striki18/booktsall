@@ -39,7 +39,21 @@ export async function GET(request: NextRequest) {
       if (pkg.status !== 'complete' && pkg.status !== 'partial') return NextResponse.json({ error: 'Package is not ready for download' }, { status: 409 });
       if (!pkg.zip_path) return NextResponse.json({ error: 'Package file is not available' }, { status: 409 });
 
-      const { data: file, error: downloadError } = await supabaseAdmin.storage.from('evidence').download(pkg.zip_path);
+      const bucket = supabaseAdmin.storage.from('evidence');
+      if (process.env.VERCEL === '1') {
+        const prefix = `packages/${realmId}/${packageId}/`;
+        const objectName = pkg.zip_path.startsWith(prefix) ? pkg.zip_path.slice(prefix.length) : '';
+        if (!objectName || /[\\/]/.test(objectName) || objectName === '.' || objectName === '..') {
+          return NextResponse.json({ error: 'Package file is not available' }, { status: 409 });
+        }
+        const { data, error: signingError } = await bucket.createSignedUrl(pkg.zip_path, 60, { download: pkg.filename });
+        if (signingError || !data?.signedUrl) return NextResponse.json({ error: 'Package file not found in storage' }, { status: 404 });
+        return new NextResponse(null, {
+          status: 307,
+          headers: { Location: data.signedUrl, 'Cache-Control': 'private, no-store' },
+        });
+      }
+      const { data: file, error: downloadError } = await bucket.download(pkg.zip_path);
       if (downloadError || !file) return NextResponse.json({ error: 'Package file not found in storage' }, { status: 404 });
       const buffer = Buffer.from(await file.arrayBuffer());
       return new NextResponse(buffer, {
@@ -133,7 +147,7 @@ export async function GET(request: NextRequest) {
       },
     });
 
-  } catch (e: any) {
+  } catch (e) {
     const status = e instanceof Error && e.message === 'UNAUTHORIZED' ? 401 : e instanceof Error && (e.message === 'NO_REALM_ID' || e.message === 'FORBIDDEN') ? 403 : 500;
     if (status !== 500) return NextResponse.json({ error: status === 401 ? 'Authentication required' : 'Forbidden' }, { status });
     console.error('Download error');

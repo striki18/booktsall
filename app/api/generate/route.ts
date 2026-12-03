@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { persistPipelinePackage } from '@/lib/package-persistence';
 import { generatePackage } from '@/lib/pipeline';
+import { withPackageWorkspace } from '@/lib/output';
 import { getStoredToken } from '@/lib/quickbooks';
 import { requireAuth } from '@/lib/auth';
 
@@ -28,10 +29,10 @@ export async function POST(request: NextRequest) {
   }
 
   // 2. Parse and validate request body (authentication made optional)
-  let payload: any;
+  let payload: { companyId?: unknown; startDate?: unknown; endDate?: unknown } | null;
   try {
     payload = await request.json();
-  } catch (e) {
+  } catch {
     return NextResponse.json(
       { error: 'Invalid JSON in request body' },
       { status: 400 }
@@ -134,57 +135,59 @@ export async function POST(request: NextRequest) {
       { status: 403 }
     );
   }
-  // All validation passed - invoke the existing Phase 8 generatePackage()
+  // Keep package files available until persistence completes, then remove the scratch data.
   try {
-    const result = await generatePackage(companyId.trim(), startDate, endDate);
+    return await withPackageWorkspace(async () => {
+      const result = await generatePackage(companyId.trim(), startDate, endDate);
 
-    if (!result.success) {
-      // Pipeline failure - return structured 5xx response
-      console.error('Pipeline failure:', result.error);
-      return NextResponse.json(
-        {
-          success: false,
-          error: {
-            stage: result.error?.stage || 'Pipeline',
-            reason: result.error?.reason || 'Pipeline execution failed',
-            // Sanitize details to avoid exposing secrets
-            details: result.error?.details ? '[redacted]' : undefined,
+      if (!result.success) {
+        // Pipeline failure - return structured 5xx response
+        console.error('Pipeline failure:', result.error);
+        return NextResponse.json(
+          {
+            success: false,
+            error: {
+              stage: result.error?.stage || 'Pipeline',
+              reason: result.error?.reason || 'Pipeline execution failed',
+              // Sanitize details to avoid exposing secrets
+              details: result.error?.details ? '[redacted]' : undefined,
+            },
+            stats: result.stats,
           },
-          stats: result.stats,
-        },
-        { status: 500 }
-      );
-    }
+          { status: 500 }
+        );
+      }
 
-    let persistedPackage;
-    try {
-      persistedPackage = await persistPipelinePackage({
-        realmId: authenticatedRealmId,
-        createdBy: authenticatedUserId,
-        startDate,
-        endDate,
-        filename: basename(result.zipPath || 'AuditPackage.zip'),
-        zipBuffer: await readFile(result.zipPath!),
-        status: result.completionStatus ?? (result.stats.failedDownloadCount > 0 ? 'partial' : 'complete'),
+      let persistedPackage;
+      try {
+        persistedPackage = await persistPipelinePackage({
+          realmId: authenticatedRealmId,
+          createdBy: authenticatedUserId,
+          startDate,
+          endDate,
+          filename: basename(result.zipPath || 'AuditPackage.zip'),
+          zipBuffer: await readFile(result.zipPath!),
+          status: result.completionStatus ?? (result.stats.failedDownloadCount > 0 ? 'partial' : 'complete'),
+          stats: result.stats,
+        });
+      } catch (error) {
+        console.error('Generated package persistence failed:', error instanceof Error ? error.message : 'Unknown error');
+        return NextResponse.json({ success: false, error: { stage: 'Package Persistence', reason: 'Generated package could not be stored' }, stats: result.stats }, { status: 500 });
+      }
+      // Success - return structured response with package information
+      return NextResponse.json({
+        success: true,
+        completionStatus: result.completionStatus ?? (result.stats.failedDownloadCount > 0 ? 'partial' : 'complete'),
+        packageId: persistedPackage.id,
+        packagePath: persistedPackage.zip_path,
+        packageName: persistedPackage.filename,
         stats: result.stats,
       });
-    } catch (error) {
-      console.error('Generated package persistence failed:', error instanceof Error ? error.message : 'Unknown error');
-      return NextResponse.json({ success: false, error: { stage: 'Package Persistence', reason: 'Generated package could not be stored' }, stats: result.stats }, { status: 500 });
-    }
-    // Success - return structured response with package information
-    return NextResponse.json({
-      success: true,
-      completionStatus: result.completionStatus ?? (result.stats.failedDownloadCount > 0 ? 'partial' : 'complete'),
-      packageId: persistedPackage.id,
-      packagePath: persistedPackage.zip_path,
-      packageName: persistedPackage.filename,
-      stats: result.stats,
     });
 
-  } catch (e: any) {
+  } catch (error) {
     // Catch any unexpected errors at the API boundary
-    console.error('Unexpected error in /api/generate:', e);
+    console.error('Unexpected error in /api/generate:', error instanceof Error ? error.name : 'Unknown error');
     return NextResponse.json(
       {
         success: false,

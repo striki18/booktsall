@@ -32,7 +32,7 @@ export interface PipelineResult {
   error?: {
     stage: string;
     reason: string;
-    details?: any;
+    details?: unknown;
   };
   stats: {
     transactionCount: number;
@@ -144,9 +144,9 @@ export async function generatePackage(
   const handleFailure = (
     stage: string,
     reason: string,
-    details?: any
+    details?: unknown
   ): PipelineResult => {
-    logProgress(stage, 'failed', reason, details);
+    logProgress(stage, 'failed', reason);
 
     return {
       success: false,
@@ -166,15 +166,16 @@ export async function generatePackage(
       'Fetching transactions from QuickBooks'
     );
 
-    let rawTransactions: any;
+    let rawTransactions: Awaited<ReturnType<typeof getTransactions>>;
 
     try {
       rawTransactions = await getTransactions(startDate, endDate, companyId);
-    } catch (e: any) {
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Unknown processing error';
       return handleFailure(
         'Transaction Retrieval',
-        `Failed to retrieve transactions: ${e.message}`,
-        { error: e.message }
+        `Failed to retrieve transactions: ${message}`,
+        { error: message }
       );
     }
 
@@ -201,15 +202,16 @@ export async function generatePackage(
       'Fetching attachables from QuickBooks'
     );
 
-    let rawAttachables: any;
+    let rawAttachables: Awaited<ReturnType<typeof getAttachables>>;
 
     try {
       rawAttachables = await getAttachables(companyId);
-    } catch (e: any) {
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Unknown processing error';
       return handleFailure(
         'Attachable Retrieval',
-        `Failed to retrieve attachables: ${e.message}`,
-        { error: e.message }
+        `Failed to retrieve attachables: ${message}`,
+        { error: message }
       );
     }
 
@@ -253,11 +255,12 @@ export async function generatePackage(
         correctQboTxnId: entry.correctQboTxnId, reviewCandidateTxnIds: entry.reviewCandidateTxnIds,
         humanApproved: entry.humanApproved, reviewDecision: entry.reviewDecision, reviewHistory: entry.reviewHistory,
       }));
-    } catch (e: any) {
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Unknown processing error';
       return handleFailure(
         'Evidence Register Matching',
-        `Failed to build QBO evidence register: ${e.message}`,
-        { error: e.message }
+        `Failed to build QBO evidence register: ${message}`,
+        { error: message }
       );
     }
 
@@ -381,11 +384,12 @@ export async function generatePackage(
         failures: clientFailures,
         successful: successfulDownloads,
       };
-    } catch (e: any) {
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Unknown processing error';
       return handleFailure(
         'Evidence Document Download',
-        `Failed to download evidence documents: ${e.message}`,
-        { error: e.message }
+        `Failed to download evidence documents: ${message}`,
+        { error: message }
       );
     }
 
@@ -393,7 +397,7 @@ export async function generatePackage(
     stats.failedDownloadCount = downloadResult.failedCount;
     downloadFailures.push(...downloadResult.failures);
 
-    let successfulEvidenceFiles = downloadResult.successful;
+    const successfulEvidenceFiles = downloadResult.successful;
 
     // ========================================================================
     // STAGE 4b: QBO-Side-Only Attachment Download
@@ -543,7 +547,7 @@ export async function generatePackage(
       'Generating evidence_register.csv'
     );
 
-    let csvResult: any;
+    let csvResult: Awaited<ReturnType<typeof generateAndSaveCsvs>>;
 
     try {
       csvResult = await generateAndSaveCsvs(
@@ -552,11 +556,12 @@ export async function generatePackage(
         startDate,
         endDate
       );
-    } catch (e: any) {
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Unknown processing error';
       return handleFailure(
         'Evidence CSV Generation',
-        `Failed to generate CSVs: ${e.message}`,
-        { error: e.message }
+        `Failed to generate CSVs: ${message}`,
+        { error: message }
       );
     }
 
@@ -565,8 +570,6 @@ export async function generatePackage(
       'completed',
       'CSVs generated and saved',
       {
-        evidenceRegisterPath: csvResult.evidenceRegisterPath,
-        missingDocumentsPath: csvResult.missingDocumentsPath,
         matchedCount: csvResult.matchedCount,
         missingCount: csvResult.missingCount,
       }
@@ -611,11 +614,12 @@ export async function generatePackage(
         downloadFailures,
         summary,
       );
-    } catch (e: any) {
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Unknown processing error';
       return handleFailure(
         'ZIP Generation',
-        `Failed to generate ZIP: ${e.message}`,
-        { error: e.message }
+        `Failed to generate ZIP: ${message}`,
+        { error: message }
       );
     }
 
@@ -693,21 +697,21 @@ export async function generatePackage(
       zipPath,
       stats,
     };
-  } catch (e: any) {
+  } catch (e) {
+    const message = e instanceof Error ? e.message : 'Unknown processing error';
     stats.elapsedTimeMs = Date.now() - startTime;
 
     logProgress(
       'Pipeline',
       'failed',
-      `Unexpected error: ${e.message}`,
-      { error: e.message }
+      `Unexpected error: ${message}`
     );
 
     return {
       success: false,
       error: {
         stage: 'Pipeline',
-        reason: `Unexpected error: ${e.message}`,
+        reason: `Unexpected error: ${message}`,
         details: e,
       },
       stats,

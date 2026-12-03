@@ -11,60 +11,46 @@
  */
 
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
+
+const mocks = vi.hoisted(() => ({
+  requireAuth: vi.fn(),
+  generatePackage: vi.fn(),
+  getStoredToken: vi.fn(),
+  persistPipelinePackage: vi.fn(),
+}));
 
 // Mock dependencies at module boundaries
 vi.mock('@/lib/auth', () => ({
-  requireAuth: vi.fn(),
+  requireAuth: mocks.requireAuth,
   getCurrentUser: vi.fn(),
   getUserRealmId: vi.fn(),
   getServerAuth: vi.fn(),
 }));
 
 vi.mock('@/lib/pipeline', () => ({
-  generatePackage: vi.fn(),
+  generatePackage: mocks.generatePackage,
 }));
 
 vi.mock('@/lib/quickbooks', () => ({
-  getStoredToken: vi.fn(),
+  getStoredToken: mocks.getStoredToken,
 }));
 
 vi.mock('@/lib/package-persistence', () => ({
-  persistPipelinePackage: vi.fn(),
+  persistPipelinePackage: mocks.persistPipelinePackage,
 }));
 
 vi.mock('node:fs/promises', () => ({
   readFile: vi.fn().mockResolvedValue(Buffer.from('mock-zip-bytes')) ,
 }));
 
-vi.mock('next/server', () => ({
-  NextRequest: vi.fn(),
-  NextResponse: {
-    json: vi.fn((body: any, init?: any) => ({ body, init })),
-  },
-}));
-
-import { requireAuth } from '@/lib/auth';
-import { generatePackage } from '@/lib/pipeline';
-import { getStoredToken } from '@/lib/quickbooks';
-import { persistPipelinePackage } from '@/lib/package-persistence';
-import { NextResponse as MockNextResponse } from 'next/server';
-
 // Import the route handler dynamically
-let routeModule: any;
+let routeModule: typeof import('@/app/api/generate/route');
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  (persistPipelinePackage as any).mockResolvedValue({ id: 'package-1', realm_id: 'test_realm_123', status: 'complete', zip_path: 'packages/test_realm_123/package-1/AuditPackage.zip', filename: 'AuditPackage.zip', created_at: '2026-11-13T00:00:00Z' });
+  mocks.persistPipelinePackage.mockResolvedValue({ id: 'package-1', realm_id: 'test_realm_123', status: 'complete', zip_path: 'packages/test_realm_123/package-1/AuditPackage.zip', filename: 'AuditPackage.zip', created_at: '2026-11-13T00:00:00Z' });
   
-  // Reset NextResponse.json mock
-  (MockNextResponse.json as any).mockImplementation((body: any, init?: any) => ({
-    body,
-    init: init || {},
-    status: init?.status || 200,
-    json: async () => body,
-  }));
-
   // Import the route module fresh
   vi.resetModules();
   routeModule = await import('@/app/api/generate/route');
@@ -74,16 +60,11 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-const createMockRequest = (body: any, method = 'POST') => {
-  const mockRequest = {
-    method,
-    json: vi.fn().mockResolvedValue(body),
-    nextUrl: {
-      searchParams: new URLSearchParams(),
-    },
-  };
-  return mockRequest;
-};
+const createMockRequest = (body: unknown) => new NextRequest('http://localhost/api/generate', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
 
 describe('app/api/generate/route.ts - POST', () => {
   const validBody = {
@@ -94,9 +75,9 @@ describe('app/api/generate/route.ts - POST', () => {
 
   describe('Invalid and Missing Inputs', () => {
     beforeEach(() => {
-      (requireAuth as any).mockResolvedValue({ user: { id: 'user-1' }, realmId: 'test_realm_123' });
+      mocks.requireAuth.mockResolvedValue({ user: { id: 'user-1' }, realmId: 'test_realm_123' });
       // Mock getStoredToken to return matching realm for these tests
-      (getStoredToken as any).mockResolvedValue({ realm_id: 'test_realm_123', access_token: 'token' });
+      mocks.getStoredToken.mockResolvedValue({ realm_id: 'test_realm_123', access_token: 'token' });
     });
 
     it('should return 400 when companyId is missing', async () => {
@@ -145,11 +126,10 @@ describe('app/api/generate/route.ts - POST', () => {
     });
 
     it('should return 400 when request body is invalid JSON', async () => {
-      const mockRequest = {
+      const mockRequest = new NextRequest('http://localhost/api/generate', {
         method: 'POST',
-        json: vi.fn().mockRejectedValue(new Error('Invalid JSON')),
-        nextUrl: { searchParams: new URLSearchParams() },
-      };
+        body: '{',
+      });
       const response = await routeModule.POST(mockRequest);
       const json = await response.json();
 
@@ -158,8 +138,7 @@ describe('app/api/generate/route.ts - POST', () => {
     });
 
     it('should return 405 for non-POST methods', async () => {
-      const mockRequest = { method: 'GET', nextUrl: { searchParams: new URLSearchParams() } };
-      const response = await routeModule.GET(mockRequest);
+      const response = await routeModule.GET();
       const json = await response.json();
 
       expect(response.status).toBe(405);
@@ -169,9 +148,9 @@ describe('app/api/generate/route.ts - POST', () => {
 
   describe('Date Validation', () => {
     beforeEach(() => {
-      (requireAuth as any).mockResolvedValue({ user: { id: 'user-1' }, realmId: 'test_realm_123' });
+      mocks.requireAuth.mockResolvedValue({ user: { id: 'user-1' }, realmId: 'test_realm_123' });
       // Mock getStoredToken to return matching realm for these tests
-      (getStoredToken as any).mockResolvedValue({ realm_id: 'test_realm_123', access_token: 'token' });
+      mocks.getStoredToken.mockResolvedValue({ realm_id: 'test_realm_123', access_token: 'token' });
     });
 
     it('should return 400 when startDate format is invalid', async () => {
@@ -240,7 +219,7 @@ describe('app/api/generate/route.ts - POST', () => {
     });
 
     it('should accept valid dates with startDate === endDate', async () => {
-      (generatePackage as any).mockResolvedValue({
+      mocks.generatePackage.mockResolvedValue({
         success: true,
         zipPath: '/tmp/test.zip',
         stats: {
@@ -270,13 +249,13 @@ describe('app/api/generate/route.ts - POST', () => {
 
   describe('Successful Pipeline Response', () => {
     beforeEach(() => {
-      (requireAuth as any).mockResolvedValue({ user: { id: 'user-1' }, realmId: 'test_realm_123' });
+      mocks.requireAuth.mockResolvedValue({ user: { id: 'user-1' }, realmId: 'test_realm_123' });
       // Mock getStoredToken to return matching realm for these tests
-      (getStoredToken as any).mockResolvedValue({ realm_id: 'test_realm_123', access_token: 'token' });
+      mocks.getStoredToken.mockResolvedValue({ realm_id: 'test_realm_123', access_token: 'token' });
     });
 
     it('should return 200 with package info on success', async () => {
-      (generatePackage as any).mockResolvedValue({
+      mocks.generatePackage.mockResolvedValue({
         success: true,
         zipPath: '/tmp/audit_package_20230101_20231231.zip',
         stats: {
@@ -304,11 +283,11 @@ describe('app/api/generate/route.ts - POST', () => {
       expect(json.stats.transactionCount).toBe(10);
       expect(json.stats.matchedCount).toBe(4);
       expect(json.stats.missingCount).toBe(6);
-      expect(generatePackage).toHaveBeenCalledWith('test_realm_123', '2023-01-01', '2023-12-31');
+      expect(mocks.generatePackage).toHaveBeenCalledWith('test_realm_123', '2023-01-01', '2023-12-31');
     });
 
     it('reports partial completion when downloads failed but a ZIP was generated', async () => {
-      (generatePackage as any).mockResolvedValue({
+      mocks.generatePackage.mockResolvedValue({
         success: true,
         zipPath: '/tmp/partial.zip',
         stats: { transactionCount: 1, attachableCount: 1, matchedCount: 1, missingCount: 0, successfulDownloadCount: 0, failedDownloadCount: 1, zipSizeBytes: 120, elapsedTimeMs: 20 },
@@ -321,7 +300,7 @@ describe('app/api/generate/route.ts - POST', () => {
       expect(json.completionStatus).toBe('partial');
     });
     it('should trim companyId before passing to pipeline', async () => {
-      (generatePackage as any).mockResolvedValue({
+      mocks.generatePackage.mockResolvedValue({
         success: true,
         zipPath: '/tmp/test.zip',
         stats: {
@@ -342,22 +321,21 @@ describe('app/api/generate/route.ts - POST', () => {
         endDate: '2023-12-31' 
       });
       const response = await routeModule.POST(request);
-      const json = await response.json();
 
       expect(response.status).toBe(200);
-      expect(generatePackage).toHaveBeenCalledWith('test_realm_123', '2023-01-01', '2023-12-31');
+      expect(mocks.generatePackage).toHaveBeenCalledWith('test_realm_123', '2023-01-01', '2023-12-31');
     });
   });
 
   describe('Pipeline Failure and Structured Error Response', () => {
     beforeEach(() => {
-      (requireAuth as any).mockResolvedValue({ user: { id: 'user-1' }, realmId: 'test_realm_123' });
+      mocks.requireAuth.mockResolvedValue({ user: { id: 'user-1' }, realmId: 'test_realm_123' });
       // Mock getStoredToken to return matching realm for these tests
-      (getStoredToken as any).mockResolvedValue({ realm_id: 'test_realm_123', access_token: 'token' });
+      mocks.getStoredToken.mockResolvedValue({ realm_id: 'test_realm_123', access_token: 'token' });
     });
 
     it('should return 500 with structured error when pipeline fails', async () => {
-      (generatePackage as any).mockResolvedValue({
+      mocks.generatePackage.mockResolvedValue({
         success: false,
         error: {
           stage: 'Transaction Retrieval',
@@ -389,7 +367,7 @@ describe('app/api/generate/route.ts - POST', () => {
     });
 
     it('should return 500 with default error when pipeline returns minimal error', async () => {
-      (generatePackage as any).mockResolvedValue({
+      mocks.generatePackage.mockResolvedValue({
         success: false,
         error: {},
         stats: {
@@ -416,7 +394,7 @@ describe('app/api/generate/route.ts - POST', () => {
     });
 
     it('should return 500 when generatePackage throws unexpectedly', async () => {
-      (generatePackage as any).mockRejectedValue(new Error('Unexpected error'));
+      mocks.generatePackage.mockRejectedValue(new Error('Unexpected error'));
 
       const request = createMockRequest(validBody);
       const response = await routeModule.POST(request);
@@ -432,33 +410,25 @@ describe('app/api/generate/route.ts - POST', () => {
 
   describe('All HTTP Methods Disabled Except POST', () => {
     it('should return 405 for GET', async () => {
-      const mockRequest = { method: 'GET', nextUrl: { searchParams: new URLSearchParams() } };
-      const response = await routeModule.GET(mockRequest);
-      const json = await response.json();
+      const response = await routeModule.GET();
 
       expect(response.status).toBe(405);
     });
 
     it('should return 405 for PUT', async () => {
-      const mockRequest = { method: 'PUT', nextUrl: { searchParams: new URLSearchParams() } };
-      const response = await routeModule.PUT(mockRequest);
-      const json = await response.json();
+      const response = await routeModule.PUT();
 
       expect(response.status).toBe(405);
     });
 
     it('should return 405 for DELETE', async () => {
-      const mockRequest = { method: 'DELETE', nextUrl: { searchParams: new URLSearchParams() } };
-      const response = await routeModule.DELETE(mockRequest);
-      const json = await response.json();
+      const response = await routeModule.DELETE();
 
       expect(response.status).toBe(405);
     });
 
     it('should return 405 for PATCH', async () => {
-      const mockRequest = { method: 'PATCH', nextUrl: { searchParams: new URLSearchParams() } };
-      const response = await routeModule.PATCH(mockRequest);
-      const json = await response.json();
+      const response = await routeModule.PATCH();
 
       expect(response.status).toBe(405);
     });
@@ -467,9 +437,9 @@ describe('app/api/generate/route.ts - POST', () => {
   describe('Authenticated Company ID Validation Against QuickBooks Realm', () => {
     beforeEach(() => {
       // Mock requireAuth to pass auth (not testing auth here)
-      (requireAuth as any).mockResolvedValue({ user: { id: 'user-1' }, realmId: 'test_realm_123' });
+      mocks.requireAuth.mockResolvedValue({ user: { id: 'user-1' }, realmId: 'test_realm_123' });
       // Mock successful pipeline to isolate companyId validation
-      (generatePackage as any).mockResolvedValue({
+      mocks.generatePackage.mockResolvedValue({
         success: true,
         zipPath: '/tmp/test.zip',
         stats: {
@@ -487,7 +457,7 @@ describe('app/api/generate/route.ts - POST', () => {
 
     it('should return 200 when companyId matches backend realmId', async () => {
       // Backend has realm 'test_realm_123' stored
-      (getStoredToken as any).mockResolvedValue({ realm_id: 'test_realm_123', access_token: 'token' });
+      mocks.getStoredToken.mockResolvedValue({ realm_id: 'test_realm_123', access_token: 'token' });
 
       const request = createMockRequest(validBody);
       const response = await routeModule.POST(request);
@@ -495,11 +465,11 @@ describe('app/api/generate/route.ts - POST', () => {
 
       expect(response.status).toBe(200);
       expect(json.success).toBe(true);
-      expect(getStoredToken).toHaveBeenCalledWith('test_realm_123');
+      expect(mocks.getStoredToken).toHaveBeenCalledWith('test_realm_123');
     });
 
     it('should return 403 when companyId does not match the authenticated realm', async () => {
-      (requireAuth as any).mockResolvedValue({ user: {}, realmId: 'backend_realm_456' });
+      mocks.requireAuth.mockResolvedValue({ user: {}, realmId: 'backend_realm_456' });
 
       const request = createMockRequest(validBody);
       const response = await routeModule.POST(request);
@@ -507,12 +477,12 @@ describe('app/api/generate/route.ts - POST', () => {
 
       expect(response.status).toBe(403);
       expect(json.error).toBe('companyId does not match connected QuickBooks realm');
-      expect(getStoredToken).not.toHaveBeenCalled();
-      expect(generatePackage).not.toHaveBeenCalled();
+      expect(mocks.getStoredToken).not.toHaveBeenCalled();
+      expect(mocks.generatePackage).not.toHaveBeenCalled();
     });
 
     it('should reject anonymous requests before looking up tokens or generating packages', async () => {
-      (requireAuth as any).mockRejectedValue(new Error('UNAUTHORIZED'));
+      mocks.requireAuth.mockRejectedValue(new Error('UNAUTHORIZED'));
 
       const request = createMockRequest(validBody);
       const response = await routeModule.POST(request);
@@ -520,12 +490,12 @@ describe('app/api/generate/route.ts - POST', () => {
 
       expect(response.status).toBe(401);
       expect(json.error).toBe('Authentication required');
-      expect(getStoredToken).not.toHaveBeenCalled();
-      expect(generatePackage).not.toHaveBeenCalled();
+      expect(mocks.getStoredToken).not.toHaveBeenCalled();
+      expect(mocks.generatePackage).not.toHaveBeenCalled();
     });
     it('should return 403 when no QuickBooks connection is stored in backend', async () => {
       // No stored token (null = no QuickBooks connection)
-      (getStoredToken as any).mockResolvedValue(null);
+      mocks.getStoredToken.mockResolvedValue(null);
 
       const request = createMockRequest(validBody);
       const response = await routeModule.POST(request);
@@ -537,7 +507,7 @@ describe('app/api/generate/route.ts - POST', () => {
 
     it('should return 403 when the realm-scoped token has no realm_id', async () => {
       // Token exists but realm_id is missing
-      (getStoredToken as any).mockResolvedValue({ access_token: 'token' });
+      mocks.getStoredToken.mockResolvedValue({ access_token: 'token' });
 
       const request = createMockRequest(validBody);
       const response = await routeModule.POST(request);
@@ -549,7 +519,7 @@ describe('app/api/generate/route.ts - POST', () => {
 
     it('should trim companyId before comparing with backend realmId', async () => {
       // Backend has realm 'test_realm_123', frontend sends with whitespace
-      (getStoredToken as any).mockResolvedValue({ realm_id: 'test_realm_123', access_token: 'token' });
+      mocks.getStoredToken.mockResolvedValue({ realm_id: 'test_realm_123', access_token: 'token' });
 
       const request = createMockRequest({ 
         companyId: '  test_realm_123  ', 
@@ -566,7 +536,7 @@ describe('app/api/generate/route.ts - POST', () => {
     it('should NOT use INTUIT_REALM_ID as fallback when different realm is connected', async () => {
       // Environment has INTUIT_REALM_ID='env_realm_789' but backend has 'backend_realm_456'
       // Frontend sends 'env_realm_789' (matching env var, NOT backend)
-      (getStoredToken as any).mockResolvedValue({ realm_id: 'backend_realm_456', access_token: 'token' });
+      mocks.getStoredToken.mockResolvedValue({ realm_id: 'backend_realm_456', access_token: 'token' });
 
       const request = createMockRequest({ 
         companyId: 'env_realm_789',  // Matches env var but NOT backend stored realm
