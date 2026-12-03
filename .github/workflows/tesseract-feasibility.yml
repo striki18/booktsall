@@ -1,0 +1,44 @@
+name: Tesseract feasibility
+on:
+  push:
+    branches: [ocr-tesseract-feasibility]
+permissions:
+  contents: read
+jobs:
+  corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [full, tesseract]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate identical synthetic ground truth
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fixtures-python"
+          "$RUNNER_TEMP/fixtures-python/bin/pip" install pillow==13.0.0
+          "$RUNNER_TEMP/fixtures-python/bin/python" scripts/ocr/tesseract-feasibility-fixtures.py "$PWD/fixtures"
+      - name: Build selected worker
+        run: |
+          file=scripts/ocr/Dockerfile
+          if [ "${{ matrix.mode }}" = tesseract ]; then file=scripts/ocr/Dockerfile.tesseract; fi
+          docker build -f "$file" -t ocr-feasibility .
+          docker image inspect ocr-feasibility --format 'image_bytes={{.Size}}'
+      - name: Measure field accuracy and unsafe match candidates
+        run: |
+          chmod a+w fixtures
+          docker run --rm --cpus 2 --memory 4g --memory-swap 4g \
+            -v "$PWD/fixtures:/fixtures" \
+            -v "$PWD/scripts/ocr/tesseract-feasibility.mjs:/srv/booktsall/scripts/ocr/tesseract-feasibility.mjs:ro" \
+            --user "$([ "${{ matrix.mode }}" = full ] && echo booktsall || echo node)" \
+            ocr-feasibility node scripts/ocr/tesseract-feasibility.mjs /fixtures "${{ matrix.mode }}" /fixtures/report.json
+      - name: Retain per-document results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ocr-${{ matrix.mode }}
+          path: fixtures/report.json
+          retention-days: 7

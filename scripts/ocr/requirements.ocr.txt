@@ -1,0 +1,7 @@
+paddleocr==3.7.0
+paddlepaddle==3.3.0
+paddlex==3.7.2
+python-doctr==1.1.0
+numpy==2.3.5
+pillow==13.0.0
+pypdfium2==5.15.2

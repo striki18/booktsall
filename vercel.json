@@ -1,1 +1,1 @@
-{"$schema":"https://openapi.vercel.sh/vercel.json","git":{"deploymentEnabled":{"codex/document-match-safety":false}}}
+{"$schema":"https://openapi.vercel.sh/vercel.json","git":{"deploymentEnabled":{"ocr-tesseract-feasibility":false}}}

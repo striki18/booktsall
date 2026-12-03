@@ -1,0 +1,16 @@
+FROM node:24-bookworm-slim AS dependencies
+WORKDIR /srv/booktsall
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
+FROM node:24-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates poppler-utils tesseract-ocr tesseract-ocr-eng && rm -rf /var/lib/apt/lists/*
+WORKDIR /srv/booktsall
+COPY --from=dependencies /srv/booktsall/node_modules ./node_modules
+COPY package.json ./
+COPY lib/ ./lib/
+COPY scripts/ocr/hosted-worker.mjs scripts/ocr/run-evidence-jobs.mjs ./scripts/ocr/
+USER node
+ENV NODE_ENV=production ZEVIDT_OCR_ORDER=Tesseract ZEVIDT_OCR_BIND_HOST=0.0.0.0 PORT=8788
+EXPOSE 8788
+CMD ["node","scripts/ocr/hosted-worker.mjs"]
