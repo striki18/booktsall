@@ -2,6 +2,7 @@ import { registerHooks } from 'node:module';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { execFileSync } from 'node:child_process';
 
 const blockedClient = 'data:text/javascript,export const supabaseAdmin = new Proxy({}, {get(){throw Error("Database unavailable in benchmark")}})';
 registerHooks({
@@ -18,19 +19,35 @@ registerHooks({
 const { configureOcrEngines, extractTextFromDocument, extractFieldsFromText, matchDocumentToTransactions } =
   await import('../../lib/document-extraction.ts');
 const { createLocalOcrEngines } = await import('../../lib/local-ocr-engines.ts');
-const [directory, mode, destination] = process.argv.slice(2);
-if (!directory || !['full','tesseract'].includes(mode) || !destination) throw Error('Expected fixture directory, mode and output path');
+const [directory, mode, destination, psm] = process.argv.slice(2);
+if (!directory || !['full','tesseract','rapid','deskew'].includes(mode) || !destination) throw Error('Expected fixture directory, mode and output path');
 const fixtures = JSON.parse(await readFile(path.join(directory, 'manifest.json'), 'utf8'));
 const transactions = fixtures.filter(f => f.expected.vendorName !== null).map(f => ({
   txnId: f.id, txnType: 'Bill', date: f.expected.documentDate,
   vendor: f.expected.vendorName, amount: f.expected.totalAmount, docNumber: f.expected.documentNumber,
 }));
 const order = mode === 'full' ? 'PaddleOCR,docTR,Tesseract' : 'Tesseract';
+if (psm && (mode !== 'tesseract' || !['1', '6', '11'].includes(psm))) throw Error('Unsupported test PSM');
+const experimental = mode === 'rapid' || mode === 'deskew';
+const run = psm || experimental ? async (program, args) => {
+  const isTesseract = path.basename(program).toLowerCase().replace(/\.exe$/, '') === 'tesseract';
+  if (experimental && isTesseract) {
+    const python = process.env.OCR_BENCHMARK_PYTHON;
+    if (!python) throw Error('Missing benchmark Python interpreter');
+    return execFileSync(python, ['scripts/ocr/compare-lightweight-engine.py', mode, args[0]], {
+      encoding: 'utf8', timeout: 120_000, maxBuffer: 20 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  }
+  return execFileSync(program, isTesseract ? [...args, '--psm', psm] : args, {
+    encoding: 'utf8', windowsHide: true, timeout: 120_000, maxBuffer: 20 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+} : undefined;
 let attempts = [];
-configureOcrEngines(createLocalOcrEngines({ env: { ...process.env, ZEVIDT_OCR_ORDER: order } }).map(engine => ({
-  name: engine.name,
+configureOcrEngines(createLocalOcrEngines({ run, env: { ...process.env, ZEVIDT_OCR_ORDER: order } }).map(engine => ({
+  name: mode === 'rapid' ? 'RapidOCR ONNX CPU' : engine.name,
   async recognize(input) {
-    const attempt = { engine: engine.name, status: 'error' };
+    const attempt = { engine: mode === 'rapid' ? 'RapidOCR ONNX CPU' : engine.name, status: 'error' };
     attempts.push(attempt);
     try {
       const text = await engine.recognize(input);
@@ -78,7 +95,7 @@ const summarize = group => ({
   processingMs: group.reduce((sum, r) => sum + r.milliseconds, 0),
 });
 const categories = [...new Set(rows.map(r => r.category))];
-const result = { mode, summary: summarize(rows), categories: Object.fromEntries(categories.map(c => [c, summarize(rows.filter(r => r.category === c))])), rows };
+const result = { mode, psm: psm ?? null, summary: summarize(rows), categories: Object.fromEntries(categories.map(c => [c, summarize(rows.filter(r => r.category === c))])), rows };
 await writeFile(destination, JSON.stringify(result, null, 2));
 console.log(JSON.stringify(result.summary));
 if (result.summary.unsafeAutoEligible > 0) process.exitCode = 1;

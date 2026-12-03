@@ -1,0 +1,46 @@
+name: Lightweight OCR comparison
+on:
+  push:
+    branches: [ocr-rapid-feasibility]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [deskew, rapid]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install benchmark dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-eng libgl1 libglib2.0-0
+          npm ci --omit=dev
+          python3 -m venv "$RUNNER_TEMP/ocr-python"
+          "$RUNNER_TEMP/ocr-python/bin/pip" install pillow==13.0.0
+          if [ "${{ matrix.mode }}" = rapid ]; then
+            "$RUNNER_TEMP/ocr-python/bin/pip" install rapidocr==3.10.0 onnxruntime==1.32.0
+          fi
+          "$RUNNER_TEMP/ocr-python/bin/python" scripts/ocr/tesseract-feasibility-fixtures.py "$PWD/fixtures"
+      - name: Run matching and field benchmark
+        run: |
+          export OCR_BENCHMARK_PYTHON="$RUNNER_TEMP/ocr-python/bin/python"
+          if [ "${{ matrix.mode }}" = rapid ]; then
+            "$OCR_BENCHMARK_PYTHON" scripts/ocr/compare-lightweight-engine.py rapid fixtures/036-receipt.png
+          fi
+          /usr/bin/time -v node scripts/ocr/tesseract-feasibility.mjs fixtures "${{ matrix.mode }}" report.json
+          du -sh "$RUNNER_TEMP/ocr-python"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lightweight-${{ matrix.mode }}
+          path: report.json
+          retention-days: 7
