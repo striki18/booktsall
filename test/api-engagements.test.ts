@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({
   from: vi.fn(),
   requireAuth: vi.fn(),
   requireAuthContext: vi.fn(),
-  query: {} as Record<string, any>,
+  query: {} as Record<string, unknown>,
 }));
 
 vi.mock('@/lib/supabase', () => ({ supabase: { from: mocks.from } }));
@@ -81,12 +81,12 @@ describe('engagement routes', () => {
       id: 'new-engagement', realm_id: 'realm-1', company_name: 'Example', audit_type: 'audit',
       start_date: '2026-01-01', end_date: '2026-12-31', status: 'draft',
     };
-    const existingDraftQuery: Record<string, any> = {
+    const existingDraftQuery: Record<string, unknown> = {
       select: vi.fn(() => existingDraftQuery),
       eq: vi.fn(() => existingDraftQuery),
       single: vi.fn(async () => ({ data: null, error: { code: 'PGRST116' } })),
     };
-    const insertQuery: Record<string, any> = {
+    const insertQuery: Record<string, unknown> = {
       insert: vi.fn(() => insertQuery),
       select: vi.fn(async () => ({ data: [engagement], error: null })),
     };

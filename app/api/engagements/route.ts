@@ -16,29 +16,35 @@ export async function POST(request: Request) {
   try {
     // Read raw request body and attempt to parse JSON.
     const raw = await request.text();
-    let payload: any;
+    let payload: unknown;
     try {
       payload = JSON.parse(raw);
-    } catch (_) {
+    } catch {
       // Attempt a tolerant parse: add quotes around unquoted keys.
       const tolerant = raw.replace(/([a-zA-Z0-9_]+):/g, '"$1":');
       try {
         payload = JSON.parse(tolerant);
-      } catch (e) {
-        console.error('Failed to parse JSON payload (even tolerant):', raw);
-        throw new Error('Invalid JSON payload');
+      } catch {
+        return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
       }
     }
     const { realmId: authenticatedRealmId, supabase } = await requireAuthContext();
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
+    }
     const {
       realm_id,
       company_name,
       audit_type,
       start_date,
       end_date,
-    } = payload;
+    } = payload as Record<string, unknown>;
 
-    if (!realm_id || !company_name || !audit_type || !start_date || !end_date) {
+    if (typeof realm_id !== 'string' || !realm_id ||
+        typeof company_name !== 'string' || !company_name ||
+        typeof audit_type !== 'string' || !audit_type ||
+        typeof start_date !== 'string' || !start_date ||
+        typeof end_date !== 'string' || !end_date) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
     }
     if (realm_id !== authenticatedRealmId) {
@@ -89,17 +95,17 @@ export async function POST(request: Request) {
         status: 'draft',
       });
     }
-    const inserted = data as any[];
+    const inserted = data;
     const newEngagement = inserted[0];
 
     // Leave the evidence plan empty until the user selects confirmed requirements.
     // The generic catalog is a template, not a universal obligation for every audit type.
     return NextResponse.json(newEngagement);
-  } catch (e: any) {
+  } catch (e) {
     const authResponse = authFailure(e);
     if (authResponse) return authResponse;
-    console.error('Create engagement error:', e);
-    return NextResponse.json({ error: e.message }, { status: 500 });
+    console.error('Create engagement error');
+    return NextResponse.json({ error: 'Failed to create engagement' }, { status: 500 });
   }
 }
 
@@ -114,10 +120,10 @@ export async function GET() {
       .order('created_at', { ascending: true });
     if (error) throw error;
     return NextResponse.json(data || []);
-  } catch (error: any) {
+  } catch (error) {
     const authResponse = authFailure(error);
     if (authResponse) return authResponse;
-    console.error('Fetch engagements error:', error);
+    console.error('Fetch engagements error');
     return NextResponse.json({ error: 'Failed to fetch engagements' }, { status: 500 });
   }
 }

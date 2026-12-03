@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockGetUser = vi.fn();
+const mockCookieStore = vi.hoisted(() => vi.fn());
 const mockCookies = {
   getAll: vi.fn(() => []),
   set: vi.fn(),
 };
 
 vi.mock('next/headers', () => ({
-  cookies: vi.fn(),
+  cookies: mockCookieStore,
 }));
 
 vi.mock('@supabase/ssr', () => ({
@@ -16,7 +17,6 @@ vi.mock('@supabase/ssr', () => ({
   })),
 }));
 
-import { cookies } from 'next/headers';
 import { requireAuth } from '@/lib/auth';
 
 const userWithRealm = {
@@ -27,7 +27,7 @@ const userWithRealm = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  (cookies as any).mockResolvedValue(mockCookies);
+  mockCookieStore.mockResolvedValue(mockCookies);
 });
 
 describe('requireAuth', () => {
@@ -59,6 +59,14 @@ describe('requireAuth', () => {
     mockGetUser.mockResolvedValue({ data: { user: userWithRealm }, error: null });
 
     await expect(requireAuth({ realmId: 'realm-2' })).rejects.toThrow('FORBIDDEN');
+  });
+
+  it('rejects a malformed realm in server-controlled metadata', async () => {
+    mockGetUser.mockResolvedValue({
+      data: { user: { ...userWithRealm, app_metadata: { realm_id: 123 } } },
+      error: null,
+    });
+    await expect(requireAuth()).rejects.toThrow('NO_REALM_ID');
   });
 
   it('allows only the authenticated realm', async () => {

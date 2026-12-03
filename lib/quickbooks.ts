@@ -4,10 +4,17 @@
  */
 import { supabaseAdmin } from './supabase-admin';
 import { withApiRetry, withDownloadRetry } from './retry';
-import { withRetry, DOWNLOAD_RETRY_CONFIG, sleep } from './retry';
+import { withRetry, DOWNLOAD_RETRY_CONFIG } from './retry';
 import { protectQboToken, qboTokenEncryptionKey, unprotectQboToken } from './qbo-token-protection';
 
-let memoryCache: any = null;
+interface QuickBooksTokenInput {
+  access_token: string;
+  refresh_token: string;
+  expires_at?: number | string;
+  expires_in?: number | string;
+}
+
+let memoryCache: (QuickBooksTokenInput & { realm_id: string; expires_at: string }) | null = null;
 
 type QuickBooksHttpError = Error & { status: number };
 
@@ -64,7 +71,7 @@ export async function getStoredToken(realmId?: string) {
 }
 
 /** Store token (used for both initial exchange and refresh). */
-export async function storeToken(tokenData: any, realmId: string) {
+export async function storeToken(tokenData: QuickBooksTokenInput, realmId: string) {
   if (!realmId) throw new Error('Realm ID is required to store a QuickBooks token');
 
   const expiresAt = tokenData.expires_at
@@ -369,7 +376,6 @@ export async function getTransactions(startDate: string, endDate: string, reques
     // Ensure we have a valid access token and realm ID.
     if (!requestedRealmId) throw new Error('Realm ID is required');
     const accessToken = await getAccessToken(requestedRealmId);
-    const stored = await getStoredToken(requestedRealmId);
     const realmId = requestedRealmId;
     if (!realmId) throw new Error('Realm ID not available');
 
@@ -398,8 +404,17 @@ export async function getTransactions(startDate: string, endDate: string, reques
   });
 }
 
+interface TransactionListBody {
+  Fault?: unknown;
+  fault?: unknown;
+  Columns?: { Column?: Array<{ ColTitle?: string | null }> };
+  Rows?: { Row?: Array<{ ColData?: Array<{ value?: string | null; id?: string | null }> }> };
+}
+
+type TransactionListPayload = TransactionListBody & { Report?: TransactionListBody };
+
 /** Reject QBO Fault payloads, including Fault bodies returned with HTTP 200. */
-function assertTransactionListResponse(report: any): void {
+function assertTransactionListResponse(report: TransactionListPayload | null): void {
   const fault = report?.Fault ?? report?.fault ?? report?.Report?.Fault;
   if (fault) {
     throw new Error('QuickBooks returned a TransactionList fault response');
@@ -451,7 +466,6 @@ export async function getAttachables(requestedRealmId?: string) {
     if (!requestedRealmId) throw new Error('Realm ID is required');
     const accessToken = await getAccessToken(requestedRealmId);
     // 2. Resolve realm ID
-    const stored = await getStoredToken(requestedRealmId);
     const realmId = requestedRealmId;
     if (!realmId) throw new Error('Realm ID not available');
 

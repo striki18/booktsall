@@ -15,7 +15,7 @@ export async function getServerAuth() {
         getAll() {
           return cookieStore.getAll();
         },
-        setAll(cookiesToSet: { name: string; value: string; options: any }[]) {
+        setAll(cookiesToSet) {
           try {
             cookiesToSet.forEach(({ name, value, options }) =>
               cookieStore.set(name, value, options)
@@ -50,10 +50,11 @@ export async function getUserRealmId(): Promise<string | null> {
   if (!user) return null;
 
   // Company ownership is written by the server into app_metadata, which users cannot edit.
-  return (user.app_metadata?.realm_id as string) || null;
+  const realmId: unknown = user.app_metadata?.realm_id;
+  return typeof realmId === 'string' && realmId ? realmId : null;
 }
 
-export async function requireUser(): Promise<any> {
+export async function requireUser() {
   const user = await getCurrentUser();
   if (!user) throw new Error('UNAUTHORIZED');
   return user;
@@ -67,14 +68,14 @@ export async function requireAuthContext(options?: { realmId?: string }) {
   const { supabase, user } = await getServerAuth();
   if (!user) throw new Error('UNAUTHORIZED');
 
-  const realmId = (user.app_metadata?.realm_id as string) || null;
-  if (!realmId) throw new Error('NO_REALM_ID');
+  const realmId: unknown = user.app_metadata?.realm_id;
+  if (typeof realmId !== 'string' || !realmId) throw new Error('NO_REALM_ID');
   if (options?.realmId && options.realmId !== realmId) throw new Error('FORBIDDEN');
 
   return { supabase, user, realmId };
 }
 
-export async function requireAuth(options?: { realmId?: string }): Promise<{ user: any; realmId: string }> {
+export async function requireAuth(options?: { realmId?: string }) {
   const { user, realmId } = await requireAuthContext(options);
   return { user, realmId };
 }
