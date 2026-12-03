@@ -7,7 +7,7 @@ vi.mock('@/lib/auth', () => ({ requireAuthContext: mocks.requireAuthContext }));
 
 function makeQuery() {
   const result = { data: [{ id: 'rule-1', transaction_type: 'Invoice', document_type: 'invoice' }], error: null };
-  const builder: Record<string, any> = {};
+  const builder: Record<string, unknown> = {};
   builder.select = vi.fn(() => builder);
   builder.eq = vi.fn(() => builder);
   builder.order = vi.fn(() => builder);

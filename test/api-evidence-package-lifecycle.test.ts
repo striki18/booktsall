@@ -10,7 +10,7 @@ vi.mock('@/lib/package-runs', () => ({ createPackageRun: mocks.createPackageRun 
 import { POST } from '@/app/api/evidence/package/route';
 
 function queryFor(table: string) {
-  const query: Record<string, any> = {};
+  const query: Record<string, unknown> = {};
   query.select = vi.fn(() => query);
   query.eq = vi.fn(() => query);
   query.in = vi.fn(() => query);

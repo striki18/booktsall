@@ -14,8 +14,8 @@ vi.mock('../lib/supabase-admin', () => ({ supabaseAdmin: {
 
 import { persistPipelinePackage } from '../lib/package-persistence';
 
-function queryFor(table: string) {
-  const query: Record<string, any> = {};
+function queryFor() {
+  const query: Record<string, unknown> = {};
   let operation = '';
   query.select = vi.fn(() => query);
   query.eq = vi.fn(() => query);
@@ -42,7 +42,7 @@ beforeEach(() => {
     data: { id: 'package-id', realm_id: 'realm-1', status: 'partial', zip_path: mocks.upload.mock.calls[0]?.[0], filename: 'AuditPackage_realm-1.zip', created_at: '2026-11-13T00:00:00Z', package_version: 1, previous_package_id: null },
     error: null,
   }));
-  mocks.from.mockImplementation((table: string) => queryFor(table));
+  mocks.from.mockImplementation(queryFor);
 });
 
 const validInput = () => ({

@@ -10,7 +10,7 @@ const requestId = '123e4567-e89b-42d3-a456-426614174000';
 
 beforeEach(() => {
   vi.clearAllMocks();
-  const requestQuery: any = {};
+  const requestQuery: Record<string, unknown> = {};
   requestQuery.select = vi.fn(() => requestQuery);
   requestQuery.eq = vi.fn(() => requestQuery);
   requestQuery.single = vi.fn().mockResolvedValue({ data: { id: requestId, engagement_id: 'eng-1' }, error: null });
@@ -45,6 +45,7 @@ describe('evidence request upload immutability', () => {
 
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);
+    expect(secondPath).not.toBe(firstPath);
     expect(firstPath.startsWith('eng-1/123e4567-e89b-42d3-a456-426614174000/')).toBe(true);
     expect(firstPath).not.toContain('/../');
     expect(mocks.remove).not.toHaveBeenCalled();

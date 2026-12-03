@@ -12,7 +12,7 @@ describe('evidence duplicate detection', () => {
   it.each([true, false])('requires actual byte identity even when all invoice fields agree: %s', async (identical) => {
     const candidate = { id: 'prior', storage_path: 'inbox/realm/prior.pdf', extracted_vendor: base.vendorName,
       extracted_amount: base.totalAmount, extracted_date: base.documentDate, extracted_document_number: base.documentNumber };
-    const query: Record<string, any> = {};
+    const query: Record<string, unknown> = {};
     for (const method of ['select', 'eq', 'not']) query[method] = vi.fn(() => query);
     query.then = (resolve: (value: unknown) => unknown) => Promise.resolve({ data: [candidate], error: null }).then(resolve);
     mocks.from.mockReturnValue(query);

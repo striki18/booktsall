@@ -13,7 +13,7 @@ vi.mock('../lib/quickbooks', () => ({
 import { applyStoredEvidenceReviewDecisions } from '@/lib/qbo-evidence-register';
 
 function queryFor(table: string) {
-  const query: any = {
+  const query: Record<string, unknown> = {
     select: vi.fn(() => query),
     eq: vi.fn(() => query),
     in: vi.fn(() => query),

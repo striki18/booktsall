@@ -9,7 +9,7 @@ import { GET, POST } from '@/app/api/inbox/[token]/route';
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.rpc.mockResolvedValue({ data: true, error: null });
-  const inboxQuery: any = {};
+  const inboxQuery: Record<string, unknown> = {};
   inboxQuery.select = vi.fn(() => inboxQuery);
   inboxQuery.eq = vi.fn(() => inboxQuery);
   inboxQuery.single = vi.fn().mockResolvedValue({ data: { id: 'inbox-1', realm_id: 'realm-1' }, error: null });

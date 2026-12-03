@@ -20,15 +20,14 @@ const documentId = '323e4567-e89b-42d3-a456-426614174000';
 const item = { document_id: documentId, folder_name: 'Invoices', filename: 'invoice.pdf', storage_path: `${engagementId}/request-1/invoice.pdf` };
 
 function queryFor(table: string) {
-  const query: Record<string, any> = {};
-  let updatePayload: Record<string, unknown> | null = null;
+  const query: Record<string, unknown> = {};
   query.select = vi.fn(() => query);
   query.eq = vi.fn(() => query);
   query.maybeSingle = vi.fn(async () => table === 'audit_engagements'
     ? { data: { id: engagementId }, error: null }
     : { data: { id: packageId, status: 'generating', filename: 'EvidencePackage.zip', package_version: 1, previous_package_id: null }, error: null });
   query.single = vi.fn(async () => ({ data: { id: packageId, engagement_id: engagementId, generated_package_id: packageId }, error: null }));
-  query.update = vi.fn((payload: Record<string, unknown>) => { updatePayload = payload; mocks.updates.push({ table, payload }); return query; });
+  query.update = vi.fn((payload: Record<string, unknown>) => { mocks.updates.push({ table, payload }); return query; });
   query.then = (resolve: (value: unknown) => unknown) => Promise.resolve({ data: table === 'evidence_package_items' ? [item] : null, error: null }).then(resolve);
   return query;
 }

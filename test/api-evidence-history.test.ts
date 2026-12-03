@@ -6,7 +6,7 @@ vi.mock('@/lib/auth', () => ({ requireAuthContext: mocks.requireAuthContext }));
 import { GET } from '@/app/api/evidence/history/route';
 
 function queryFor(data: unknown) {
-  const query: any = {};
+  const query: Record<string, unknown> = {};
   query.select = vi.fn(() => query);
   query.eq = vi.fn(() => query);
   query.in = vi.fn(() => query);

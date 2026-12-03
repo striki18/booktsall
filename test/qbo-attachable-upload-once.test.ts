@@ -6,7 +6,7 @@ vi.mock('../lib/supabase-admin', () => ({ supabaseAdmin: { from: mocks.from } })
 import { downloadAttachableBytes, getTransactionById, uploadAttachable } from '@/lib/quickbooks';
 
 function tokenQuery() {
-  const query: Record<string, any> = {};
+  const query: Record<string, unknown> = {};
   for (const method of ['select', 'order', 'limit', 'eq']) query[method] = vi.fn(() => query);
   query.single = vi.fn(async () => ({
     data: {
@@ -33,7 +33,7 @@ afterEach(() => {
 describe('QBO attachment upload transport', () => {
   it('reads an Expense through its genuine Purchase API entity', async () => {
     mocks.from.mockImplementation(() => tokenQuery());
-    const fetch = vi.fn(async (_url: string) => Response.json({ QueryResponse: { Purchase: [{ Id: '107', PaymentType: 'Cash' }] } }));
+    const fetch = vi.fn<(url: string) => Promise<Response>>(async () => Response.json({ QueryResponse: { Purchase: [{ Id: '107', PaymentType: 'Cash' }] } }));
     vi.stubGlobal('fetch', fetch);
     await expect(getTransactionById('Expense', '107', 'sandbox-1')).resolves.toMatchObject({ transaction: { Id: '107' }, httpStatus: 200 });
     expect(new URL(fetch.mock.calls[0][0]).searchParams.get('query')).toBe("SELECT * FROM Purchase WHERE Id = '107'");

@@ -4,7 +4,7 @@ const mockQuery = vi.hoisted(() => ({ data: [] as unknown[] }));
 vi.mock('../lib/supabase-admin', () => ({
   supabaseAdmin: {
     from: vi.fn(() => {
-      const query: any = {
+      const query: Record<string, unknown> = {
         select: vi.fn(() => query),
         eq: vi.fn(() => query),
         order: vi.fn(() => query),

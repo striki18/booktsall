@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  requireAuth: vi.fn(), query: {} as Record<string, any>, is: vi.fn(), download: vi.fn(), buildZip: vi.fn(),
+  requireAuth: vi.fn(), query: {} as Record<string, unknown>, is: vi.fn(), download: vi.fn(), buildZip: vi.fn(),
 }));
 vi.mock('@/lib/auth', () => ({ requireAuth: mocks.requireAuth }));
 vi.mock('@/lib/evidence-package-zip', () => ({ buildEvidencePackageZip: mocks.buildZip }));

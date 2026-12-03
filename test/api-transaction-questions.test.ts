@@ -8,7 +8,7 @@ import { POST } from '@/app/api/transaction-questions/route';
 import { POST as replyToQuestion } from '@/app/api/inbox/[token]/questions/route';
 
 function reloadQuery() {
-  const builder: Record<string, any> = {};
+  const builder: Record<string, unknown> = {};
   builder.select = vi.fn(() => builder);
   builder.eq = vi.fn(() => builder);
   builder.single = vi.fn(async () => ({ data: { id: 'question-1', realm_id: 'realm-owned' }, error: null }));

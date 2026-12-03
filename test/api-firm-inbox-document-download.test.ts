@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   requireAuth: vi.fn(),
-  query: {} as Record<string, any>,
+  query: {} as Record<string, unknown>,
   single: vi.fn(),
   createSignedUrl: vi.fn(),
   rpc: vi.fn(),

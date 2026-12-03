@@ -7,7 +7,7 @@ describe('shared package run versioning', () => {
     const filters: Array<[string, unknown]> = [];
     const database = {
       from: vi.fn(() => {
-        const query: Record<string, any> = {};
+        const query: Record<string, unknown> = {};
         query.select = vi.fn(() => query);
         query.eq = vi.fn((column: string, value: unknown) => { filters.push([column, value]); return query; });
         query.order = vi.fn(() => query);
