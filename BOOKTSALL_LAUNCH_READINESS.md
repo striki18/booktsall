@@ -1,0 +1,221 @@
+# Zevidt launch readiness
+
+GitHub checkpoint 97b6e89. Updated December 3, 2026. Production readiness remains open.
+
+| Gate | Expected behavior | Status | Runtime evidence and remaining action |
+| --- | --- | --- | --- |
+| Package sign-off | Sign-off persists on the selected ZIP version | PASS — sandbox browser and database | Sandbox sign-off persisted after reload. Live rollback checks rejected wrong company, wrong hash and duplicate sign-off. |
+| Upload rate limit | The endpoint throttles requests after the quota | PASS — sandbox HTTP | Request 13 returned HTTP 429 with Retry-After 600. Test requests contained no files. |
+| ZIP verifier, original | The public browser page accepts the exact sealed ZIP | PASS — sandbox browser | Chrome Incognito verified the original download using a temporary runtime key. |
+| ZIP verifier, changed copy | The public browser page rejects different ZIP bytes | PASS — sandbox browser | Chrome Incognito selected Zevidt-tampered-acceptance.zip and reported that it differs from the ZIP sealed by Zevidt. |
+| Stable verifier key | The production verifier works across restarts | BLOCKED — production target | Sandbox used a process-only key. No linked Vercel project or process Vercel token was found. The sandbox hosting project zevidt/booktsall is confirmed in desktop Chrome. A stable hosted key is still unconfigured. |
+| Regression and production compilation | The suite and production build pass | PASS — local | 485 tests passed across 73 files after the hosted upload and worker changes. Next.js production build exited 0 using placeholder Supabase and Intuit settings. |
+| Production security acceptance | Auth, company isolation, secrets and integrations pass against the production target | BLOCKED — production target | Sandbox results above establish development behavior. Production runtime acceptance remains open. |
+| Production deployment | The approved deployment serves the application and critical journeys work on its URL | BLOCKED — production target | The sandbox Vercel project is connected to striki18/booktsall. No deployment URL has passed hosted acceptance. |
+
+
+## Hosted sandbox implementation
+
+| Gate | Expected behavior | Status | Runtime evidence and remaining action |
+| --- | --- | --- | --- |
+| Vercel repository | The intended hosting project is connected to the standalone GitHub repository | PASS — configuration | Vercel CLI 68.0.0 verified striki18 authentication, project zevidt/booktsall, GitHub repository striki18/booktsall, production branch main and configured Node 26.x. No deployments were listed. |
+| Package scratch workspace | Concurrent package runs isolate temporary artifacts and clean up on success or failure | PASS — local | Regression tests exercised concurrent same-company workspaces and forced failure. Verify the complete package flow on Vercel. |
+| Package download transport | Authorized users can download ZIPs without a Vercel function sending the payload | PASS — local route and live Storage | Tests verified short-lived redirects and rejection of a path outside the authorized package folder. New Supabase Storage returned HTTP 200 and ZIP bytes matching the stored SHA-256. Verify hosted browser downloads. |
+| Large uploads | Every entry point preserves 20 MB per-file support | BLOCKED — implementation | Authenticated Inbox has an opt-in direct-to-Storage path. Route tests cover company/user binding, a 20 MB declaration, oversize rejection and validation of stored bytes. Live sandbox Storage accepted a 20 MB signed PUT (HTTP 200), returned matching bytes and SHA-256, and refused overwrite (HTTP 400). The synthetic object was removed and its absence verified. The signed-in Inbox, client Inbox, and request API now share opt-in direct upload staging code. The reservation and durable queue migrations are installed in the new sandbox. The public API completed a real signed transfer and finalized one document even after replay. Vercel browser acceptance remains required before enablement. Keep the feature disabled on the hosted pilot until these checks pass. |
+| Hosted OCR | PaddleOCR, docTR and Tesseract execute in order with review fallback | BLOCKED — implementation | Local OCR uses Python, recognition models, Tesseract and Poppler. An authenticated HTTP worker passed on Windows. Linux image build and hosted acceptance remain open. |
+| Hosted sandbox authentication and QuickBooks | Hosted app sign-in and sandbox OAuth work on the deployed origin | BLOCKED — deployment | Configure the verified host origin and callback URLs, then test with the sandbox account. |
+
+## Hosted transfer and worker evidence
+
+| Gate | Expected behavior | Status | Runtime evidence and remaining action |
+| --- | --- | --- | --- |
+| 20 MiB and bulk transfer | Two large documents transfer separately to scoped private Storage objects | PASS — live Storage transport | Two signed PUTs returned HTTP 200. Each object read back exactly 20 MiB with matching SHA-256. Test objects were removed and verified absent. A separate test confirmed HTTP 400 on overwrite. This was a Storage transport test with no evidence records created. |
+| Direct upload routes | Signed-in Inbox, client Inbox and evidence request authorize and finalize only the intended object | PASS — local regression | The shared handler checks file size and the application validates stored bytes. Public upload quota is charged when preparing a signed upload. Newly issued tickets bind to the authenticated actor or current client link. Hosted end-to-end finalization is pending. |
+| Upload cleanup | Expired, unlinked staged objects become eligible for cleanup | PASS — live sandbox | The SQL test excluded linked objects. A scoped run of the cleanup command removed the synthetic test object, verified absence and recorded the cleanup. |
+| OCR service | The existing engines run behind a private authenticated endpoint | PASS — local HTTP runtime | Health returned HTTP 200. Unauthenticated recognition returned 401. PaddleOCR, docTR and Tesseract each returned HTTP 200 with text from a synthetic invoice image. The application adapter also recognized a scanned PDF through the worker. The Linux image build and hosted OCR remain open. |
+
+## Pilot rollout gates
+
+| Gate | Expected behavior | Status | Runtime evidence and remaining action |
+| --- | --- | --- | --- |
+| Reservation rate cap | Concurrent reservation requests are serialized per company | PASS — disposable PostgreSQL | The first 60 reservations passed, request 61 was denied, and the other company remained unaffected. Direct client access and service-role table insertion were denied. |
+| Restart-safe job queue | Queued inbox jobs survive worker interruption and remain company scoped | PASS — disposable PostgreSQL | A second claim could not take an active job. Failed attempts back off and the third failure becomes visible on the document; hosted retry acceptance is still pending. An expired lease was reclaimed and the old lease could not complete the job. The new lease finalized the correct company document. A locally run worker completed a real sandbox PDF job on attempt 1. A blank PNG was returned to pending retry. No Intuit API calls were allowed for these synthetic fixtures. Hosted execution remains pending. |
+| Worker image | Linux executes all three OCR engines and the job runner | PASS — Linux HTTP smoke benchmark | Public repository and standard Ubuntu runner verified. Run 46925752083 passed at a1fbd0a. See measured results below. Per-engine isolated memory, concurrent requests and deployed queue recovery still require runtime verification. |
+| Migration rollout | Apply only upload migrations 01900 and 02000 to the new development project | PASS — live sandbox | Backup checksum matched the restored archive. Both migrations committed in one verified transaction on the isolated development project. RLS, grants, trigger and the original 86 / 1 / 0 row counts passed. |
+| Vercel secrets and redirects | Stable server-only keys and exact HTTPS callback URLs are configured for the pilot | PENDING — hosted configuration | Vercel CLI authorization now passes. Stable hosted keys and the exact hosted redirect origins remain unconfigured. Keep direct uploads disabled until hosted acceptance. |
+| Full lint | Repository lint exits zero | FAIL — local | Full lint exited 1 with 245 errors and 38 warnings, down from 376 errors and 56 warnings. TypeScript, 485 Vitest tests and the production build exited 0. A focused lint check of the new upload and worker modules and Inbox API routes passed. |
+| Hosted acceptance | Browser, API, Storage, OCR and QBO sandbox workflows succeed on the deployed pilot | BLOCKED — no verified deployment | Build and sandbox component results do not establish hosted acceptance. No pilot URL or deployment ID verified. |
+
+## Linux OCR benchmark — December 2, 2026
+
+[GitHub Actions run 46925752083](https://github.com/striki18/booktsall/actions/runs/46925752083), standard Ubuntu 24.04, benchmark commit a1fbd0a76fa3f801529a3892ff95f6d265440895. The fixture artifact is ocr-benchmark, ID 15632135629. Runs 46924789761 and 46925207968 failed at PaddleOCR bootstrap and the HTTP engine-name check respectively. Plain CPU configuration and exact API engine identifiers resolved those failures.
+
+| Measurement | Observed |
+| --- | --- |
+| Docker image | 3,956,297,865 bytes |
+| Model storage | 307,440 KiB |
+| Installed dependencies | Python 2,731,744 KiB, Node 506,484 KiB |
+| Container launch and restart to health | 399 ms and 11,105 ms |
+| Clean invoice HTTP request | PaddleOCR 12.942 s, docTR 6.697 s, Tesseract 0.176 s |
+| PaddleOCR variants | Receipt 13.489 s, rotated 14.822 s, degraded 12.804 s |
+| Scanned PDF | One page 31.740 s, two pages 59.586 s, both pages recognized |
+| Blank image | All three engines returned empty text |
+| Post-restart recognition | Tesseract 0.158 s, expected invoice reference |
+| Initial recognition loop peak | 1,358,983,168 bytes of cumulative container cgroup memory, sampled after each engine |
+| Initial recognition loop CPU | 22.740, 31.688 and 32.022 cumulative CPU seconds after each engine respectively |
+
+The invoice reference, date and total were present in all three clean-invoice responses. The rotated and degraded fixtures are synthetic. Health timing measures HTTP readiness. The benchmark does not measure isolated memory peaks per engine or the complete-run peak, and did not verify concurrent HTTP requests, durable queue recovery on Linux, or review persistence through the hosted application. A 2-vCPU, 4-GiB x86-64 worker is a starting configuration to load-test; minimum sizing and a permanent host remain unverified.
+## December 3 pilot checks
+
+- Linux OCR limits and concurrency PASS on [run 47065841720](https://github.com/striki18/booktsall/actions/runs/47065841720). With a 2-vCPU, 4-GiB container limit and no extra swap, isolated peak memory was 1,425,608,704 bytes for PaddleOCR, 1,018,990,592 for docTR and 57,454,592 for Tesseract. Synthetic invoice times were 8.526, 5.556 and 0.116 seconds. The overlapping request returned HTTP 503 while the first request and the subsequent retry returned 200.
+- Disposable Linux PostgreSQL queue restart PASS on [run 47065940872](https://github.com/striki18/booktsall/actions/runs/47065940872). The committed lease survived restart, other-company claims and stale completion were rejected, and the replacement lease finished the job. Hosted worker recovery remains open.
+- Vercel sandbox environment was partially configured. The live upload flag is false. Hosted origin, OAuth callbacks, OCR origin and end-to-end acceptance are still pending. The Git integration auto-triggered failed previews for the benchmark branch. Local production build passed after correcting a TypeScript diagnostic. Full lint still fails.
+
+Vercel preview log at benchmark commit f4a4c7a: collecting configuration for /api/auth/intuit/callback failed with "supabaseUrl is required." The Vercel Git integration started the preview automatically. Sandbox configuration is scoped to Production, and a benchmark branch should not receive hosted credentials. No successful deployment is listed. Exclude the benchmark branch from Vercel before another push to it.
+
+Hosting comparison for the pilot: DigitalOcean Basic lists 2 vCPUs, 4 GiB RAM and 80 GiB storage for USD 24 per month. A single server would host the app and worker, with combined-load verification still needed. Vercel Pro plus a separate Droplet starts at USD 44 per month, before usage, taxes or backups. Render lists USD 85 for 2 CPU and 4 GB. Hetzner shows the lower-cost CX23 as unavailable. No service was purchased.
+
+## November 28 master audit inventory
+
+BLOCKED — reconciliation pending means this row still needs source and runtime evidence. It does not establish an external blocker.
+
+| Finding | Current evidence and remaining action |
+| --- | --- |
+| SEC-1 Company binding trusts a URL parameter | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| SEC-2 Public inbox endpoint leaks `realm_id` | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| SEC-3 Next.js 16.2.9 critical advisory | PASS — dependency audit \| npm ls confirms Next 16.4.6. npm audit --omit=dev returned zero high or critical findings. |
+| MATCH-1 A wrong amount auto-matches | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| SEC-5 No rate limiting; unauthenticated OCR | BLOCKED — partial runtime evidence \| Existing Upload rate limit and Linux OCR gates confirm HTTP 429 and one active OCR request. Remaining daily abuse controls and hosted upload acceptance need verification. |
+| MATCH-2 No extracted amount still auto-matches | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| MATCH-3 Substring invoice numbers earn points | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| MATCH-4 Auto-match threshold is 90, your design says 99 | PASS — local rule verification \| lib/document-extraction.ts, score and matchDocumentToTransactions. All four mandatory signals total 100. 90 is also used to detect competing candidates. Approved product requirements do not specify 99. |
+| MATCH-5 Receipts with no invoice number can never auto-match | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| MATCH-6 Vendor comparison too literal | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| MATCH-7 No per-vendor alias memory | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| EXT-1 Total without a colon is found only if it is the last text | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| EXT-2 `Balance 0.00` becomes the total | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| EXT-3 European format `1.234,56` fails | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| EXT-4 Vendor picked wrongly | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| EXT-5 Ambiguous dates never flagged | PASS — local regression \| lib/document-extraction.ts, extractFieldsFromText and normalizeDate. Ambiguous or invalid date is absent. Explicit invoice date takes precedence over a due date. Tests cover locale ambiguity, leap days, invalid dates and no automatic match. |
+| EXT-6 No accuracy measurement | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| SEC-8 CSV protection corrupts negative amounts | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| SEC-9 Browser CSV export has no formula protection | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| SEC-10 No security headers | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| SEC-11 Service-role client everywhere | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| SEC-12 Sensitive data in logs | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| SEC-13 Dependency vulnerabilities | FAIL — dependency audit \| npm audit --omit=dev reported three moderate findings in archiver, minimatch and readdir-glob. Resolve and verify ZIP compatibility. |
+| SEC-14 localhost fallback for public links | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| SEC-15 Single-tenant guard + metadata race | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| SEC-16 Production readiness | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| PKG-1 Cover summary PDF | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| PKG-2 Scope statement page | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| PKG-3 Bookkeeper sign-off | PASS — sandbox browser and database \| Existing Package sign-off gate records reload persistence and negative checks. Hosted repeat remains open. |
+| PKG-4 Package hash + hosted verify page | PASS — sandbox browser \| Existing ZIP verifier gates confirm original acceptance and tampered rejection. Stable Vercel key is configured. Hosted runtime remains unverified. |
+| PKG-5 Reason / expected date for missing items | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| PKG-6 Manifest provenance | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| PKG-7 Match proof not exported | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| PKG-8 Billing / credits / payments | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| PKG-9 Auto-attach policy | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| SEC-17 Admin backfill route | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| SEC-18 OAuth state compare | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| SEC-19 CSRF | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| SEC-20 Signed download links | PASS — route tests and live sandbox Storage \| app/api/download/route.ts and tracked Package download transport gate. Scoped download and stored byte hash passed. Hosted browser acceptance remains open. |
+| SEC-21 No `.env.example` | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| SEC-22 No auth-failure audit log or alerting. | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| CODE-1 Oversized files | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| CODE-2 Duplicate inbox routes | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| CODE-3 Duplicate package pages | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| CODE-4 Probable legacy flow | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| CODE-5 Lint: 434 problems | FAIL — full lint \| Latest recorded run found 245 errors and 38 warnings. Keep rules in place and continue remediation. |
+| CODE-6 Three Supabase client files | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| CODE-7 Test quality | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| DB-1 Impossible migration dates ("July 32") | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| DB-2 Legacy cleanup migrations | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| DEP-1 | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| DOC-1 Zero-byte docs: | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| DOC-2 | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| DOC-3 Agent-file overlap: | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| DOC-4 Giant docs: | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| DOC-5 Personal paths | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| DOC-6 Naming mismatch: | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| REPO-1 Run `cleanup-junk.sh` | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| REPO-2 | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| REPO-3 | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| REPO-4 | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+
+### Previously unchecked runtime requirements
+
+- Supabase Storage bucket `evidence` is **private** (dashboard). — BLOCKED for full audit reconciliation. See the specific sandbox and hosted gates above.
+- Supabase Auth: open signups? email confirmation? MFA? password policy? — BLOCKED for full audit reconciliation. See the specific sandbox and hosted gates above.
+- RLS actually enforced in the live database. — BLOCKED for full audit reconciliation. See the specific sandbox and hosted gates above.
+- Vercel: env vars per environment; preview deployments not pointed at production data. — BLOCKED for full audit reconciliation. See the specific sandbox and hosted gates above.
+- Intuit app settings: redirect URIs, scopes, production keys. — BLOCKED for full audit reconciliation. See the specific sandbox and hosted gates above.
+- Live QuickBooks behaviour (pagination, rate limits, large companies, the attach/readback writes). — BLOCKED for full audit reconciliation. See the specific sandbox and hosted gates above.
+- The three OCR engines on real scans/photos/multi-page PDFs. — BLOCKED for full audit reconciliation. See the specific sandbox and hosted gates above.
+- The UI in a real browser; Vercel timeouts/memory on big ZIPs; concurrent uploads. — BLOCKED for full audit reconciliation. See the specific sandbox and hosted gates above.
+- Full content scan of git history for secrets. — BLOCKED for full audit reconciliation. See the specific sandbox and hosted gates above.
+- Retention/deletion, backups, privacy policy, monitoring. — BLOCKED for full audit reconciliation. See the specific sandbox and hosted gates above.
+- Whether the legacy pipeline routes are still called. — BLOCKED for full audit reconciliation. See the specific sandbox and hosted gates above.
+
+### Follow-up evidence
+
+- Benchmark branch commit 95faaf0 scopes Vercel auto-deployment off for ocr-linux-benchmark. After the push, Vercel CLI listed no new deployment. Existing failed previews remain visible. The benchmark configuration was committed in isolation.
+- Full npm audit reported 23 dependency findings, including 3 critical and 7 high in the full dependency graph. Production-only audit reported 3 moderate findings. The flagged archiver path uses the version 8 ZipArchive API in lib/zip.ts and lib/evidence-package-zip.ts, so the audit-suggested downgrade requires a compatibility change and ZIP regression verification.
+- Combined app and OCR load under one shared server budget remains unverified. Existing OCR and disposable queue results do not establish combined sizing.
+The updated checkout passed 500 tests across 73 files, TypeScript, a local build using the isolated sandbox configuration, and git diff --check. Full lint still reports 245 errors and 38 warnings. The date and total safety slice was pushed for review as bfcc219 on codex/document-match-safety. The commit disables Vercel Git auto-deploy for that review branch.
+
+## Tesseract-only feasibility
+
+- Experimental branch: ocr-tesseract-feasibility. The existing three-engine order remains the production default. The alternative worker image uses ZEVIDT_OCR_ORDER=Tesseract and installs Poppler and Tesseract without Python, PaddlePaddle or PyTorch.
+- The corpus contains 100 deterministic synthetic documents across 12 categories. The same manifest is used for both engine configurations. The production extraction and matching functions run against synthetic candidates with database access blocked. No external attachment API is invoked. Simulated photos and handwriting-like marks do not establish real-photo or handwritten-field accuracy.
+- Linux Tesseract corpus job passed in run 47085314905. 93 of 100 documents yielded non-empty text, 36 required review, and no candidate matched an incorrect transaction or bypassed a fixture requiring review. Correct field outcomes out of 100 were vendor 87, reference 88, date 89 and total 80, including correct null fields. Total pipeline wall time was 35.021 seconds. Clean embedded PDFs, scanned PDFs and two-page scans had no review cases in this corpus.
+- Windows Tesseract baseline: 38 reviews, zero unsafe match candidates and 52.540 seconds. On the image-only 74-file subset, deskew improved correct vendor/reference/date/total counts from 59/62/63/54 to 68/66/72/57 and reduced review from 38 to 32, with zero unsafe matches. Grayscale and upscaling did not reduce review. Contrast, median filtering and adaptive thresholding increased review. PSM 1 reduced review by two on the full Windows corpus at roughly double the wall time. No production preprocessing or engine default changed.
+- The combined CI image built at 890,715,807 bytes. The worker-only image built at 812,695,251 bytes. The first combined exercise failed before recognition because the app and worker inherited the same default port. The retry binds the app to port 3000 and captures startup logs.
+- Permanent free hosting remains unverified. Oracle Always Free A1 is a candidate if capacity and ARM64 compatibility are verified. Google Compute Engine e2-micro has 1 GB of RAM and 0.25 sustained vCPU. Cloud Run's request-based allowance requires a scheduled or event-driven design for durable jobs, and billing usage above allowances remains possible. Render and Koyeb free instances sleep and are unsuitable for an always-running worker. No service was provisioned.
+
+### Completed two-mode comparison
+
+GitHub Actions run 47085314905 completed successfully in both modes on the same 100-file corpus. Raw per-document artifacts: ocr-full (15710550849) and ocr-tesseract (15709370411).
+
+| Measure | Three engines | Tesseract only |
+| --- | ---: | ---: |
+| Correct vendor outcome | 97/100 | 87/100 |
+| Correct reference outcome | 100/100 | 88/100 |
+| Correct date outcome | 99/100 | 89/100 |
+| Correct total outcome | 92/100 | 80/100 |
+| Documents with usable or non-empty recognition text | 96 | 93 |
+| Review required | 20 | 36 |
+| Unsafe automatic-match candidates | 0 | 0 |
+| Cumulative processing time | 993.331 s | 35.021 s |
+| Worker image size | 3,956,471,281 bytes | 812,695,251 bytes |
+
+Correct outcome includes a correctly absent field. Among known expected values only, full versus Tesseract was vendor 92/92 versus 79/92, reference 89/89 versus 77/89, date 91/92 versus 81/92, total 84/92 versus 72/92. Both modes required review for all eight credit notes. Recognition produced text but signed totals were not captured by the existing financial field rules. No attachment writes were attempted.
+
+| Category | Documents | Three-engine review | Tesseract review |
+| --- | ---: | ---: | ---: |
+| Digital PDF | 9 | 0 | 0 |
+| Scanned PDF | 9 | 0 | 0 |
+| Multipage PDF | 8 | 0 | 0 |
+| Simulated photo | 9 | 0 | 6 |
+| Receipt | 9 | 3 | 3 |
+| Faded | 8 | 1 | 4 |
+| Rotated | 8 | 0 | 6 |
+| Low resolution | 8 | 0 | 1 |
+| Complex layout | 8 | 0 | 0 |
+| Credit note | 8 | 8 | 8 |
+| Handwriting-like annotations | 8 | 0 | 0 |
+| Blank or unreadable | 8 | 8 | 8 |
+
+Combined Linux smoke run 47086469940 passed with 2 vCPUs and each RAM cap: 512 MiB, 1 GiB, 2 GiB and 4 GiB. It generated a final Next.js build in CI, served login HTML concurrently with three OCR requests, and confirmed the image lacked Python. At 512 MiB, the combined peak was 261,955,584 bytes, idle was 80,707,584 bytes, startup was 1.051 s, and recognition ran in 1.180 s for the scan, 0.879 s for the multipage file and 0.116 s for the receipt. That exercise does not establish the minimum for a hosted SaaS with real storage and OAuth. No engine default changed.
+
+### Bulk package memory and decision
+
+Expanded combined run 47086958476 used the production ZIP builder and verifier with ten independent 20 MiB synthetic inputs. The 512 MiB limit failed with exit 137 and a cgroup peak exactly at 536,870,912 bytes. At 1 GiB, it passed with a 786,173,952-byte peak and 6.501 seconds to build and verify. At 2 GiB it passed with an 831,422,464-byte peak in 6.474 seconds. At 4 GiB it passed with an 852,381,696-byte peak in 6.486 seconds. The browser login and OCR checks passed at all four limits. ZIP generation ran after those requests, so the data does not establish peak for simultaneous bulk packaging and OCR. This tests in-process synthetic ZIP generation and verification, not hosted Storage transfer or QBO.
+
+Decision: retain the current three-engine default. Tesseract-only is a much smaller and faster optional image, but increased the review load by 16 per 100 fixtures, concentrated in rotated images, simulated photos and fading. Deskew is a useful follow-up candidate. Do not adopt it without checking Linux and a held-out real-scan corpus. Use 1 GiB as the smallest measured passing combined budget and 2 GiB as a load-test target, not a verified minimum for deployment. A 512 MiB web free tier did not pass this bulk workload.
+
+Local checks: 500 tests in 73 files passed, TypeScript and the production build with the Tesseract order passed, and git diff --check passed. Full lint remains at 245 errors and 38 warnings. No purchase, deployment or QBO write was performed. Existing hosted acceptance and security gates remain open.
+
+### Lint remediation checkpoint
+
+Full lint now reports 108 errors and 33 warnings, down from 245 errors and 38 warnings. The pipeline test removed 101 errors and two warnings and retained all 35 passing cases. The inbox and evidence tests use typed mocks, retry handling narrows unknown errors and no longer logs raw error text, and the legacy evidence join uses explicit types. No lint rules were disabled. TypeScript, all 500 tests, and git diff --check passed. The QuickBooks UI effects and remaining runtime typing diagnostics are open.
