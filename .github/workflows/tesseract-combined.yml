@@ -34,6 +34,23 @@ jobs:
 
           secret = secrets.token_hex(32)
           env = dict(os.environ, ZEVIDT_OCR_SERVICE_KEY=secret)
+          package_program = r"""
+          import { randomBytes } from 'node:crypto';
+          import { performance } from 'node:perf_hooks';
+          import { buildEvidencePackageZip, verifyEvidencePackageZip } from './lib/evidence-package-zip.ts';
+          const start = performance.now();
+          const files = Array.from({length: 10}, (_, index) => ({
+            documentId: String(index),
+            folderName: 'Synthetic capacity fixture',
+            fileName: 'payload-' + index + '.bin',
+            buffer: randomBytes(20 * 1024 * 1024),
+          }));
+          const archive = await buildEvidencePackageZip('ci-bulk',files);
+          const result = await verifyEvidencePackageZip(archive);
+          if (!result.valid) throw Error('Generated archive did not verify');
+          console.log(JSON.stringify({archiveBytes:archive.length,inputBytes:files.length*files[0].buffer.length,
+            seconds:(performance.now()-start)/1000}));
+          """
           result = []
           fixtures = json.loads(Path('fixtures/manifest.json').read_text())
           cases = [next(f for f in fixtures if f['category'] == category) for category in ['scan','multipage','receipt']]
@@ -80,9 +97,14 @@ jobs:
                       statuses = [status('http://127.0.0.1:3000/login') for _ in range(8)]
                       row['loginSeconds'] = time.monotonic()-web_start
                       row['recognition'] = scan.result()
+                  try:
+                      row['bulkZip'] = json.loads(docker('exec',name,'node','--input-type=module','-e',package_program,timeout=140))
+                  except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as error:
+                      row['zipError'] = type(error).__name__
+                      row['zipExitCode'] = getattr(error,'returncode',None)
                   row['peakBytes'] = int(docker('exec',name,'cat','/sys/fs/cgroup/memory.peak'))
                   row['cpuUsec'] = int(docker('exec',name,'cat','/sys/fs/cgroup/cpu.stat').splitlines()[0].split()[1])
-                  row['passed'] = all(code == 200 for code in statuses) and all(r['referenceRecognized'] for r in row['recognition'])
+                  row['passed'] = all(code == 200 for code in statuses) and all(r['referenceRecognized'] for r in row['recognition']) and 'bulkZip' in row
               except (OSError,RuntimeError,subprocess.CalledProcessError) as error:
                   row['error'] = type(error).__name__
                   row['passed'] = False
