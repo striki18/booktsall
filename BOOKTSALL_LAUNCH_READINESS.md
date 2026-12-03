@@ -43,7 +43,7 @@ Application review checkpoint: codex/hosted-pilot-review at 15001d2. Hosted pilo
 | Worker image | Verify Linux OCR and queue recovery independently | PASS — Linux component CI | Run 46925752083 verified Linux recognition. Run 47065841720 measured individual memory and concurrent rejection/retry. Run 47065940872 verified disposable PostgreSQL lease recovery. Hosted runner recovery remains open. |
 | Migration rollout | Apply only upload migrations 01900 and 02000 to the new development project | PASS — live sandbox | Backup checksum matched the restored archive. Both migrations committed in one verified transaction on the isolated development project. RLS, grants, trigger and the original 86 / 1 / 0 row counts passed. |
 | Vercel secrets and redirects | Configured secrets and verified HTTPS callback URLs | BLOCKED — hosted origin and callbacks | Vercel Production environment is configured with sandbox credentials and stable server keys. Deployment origin, Supabase redirects, Intuit callback and worker origin are unverified. Upload flag remains disabled. |
-| Full lint | Repository lint exits zero | FAIL — local | At 3224f7f, full lint exited 1 with 75 errors and 24 warnings. Baseline fc56a59 had 94 errors and 28 warnings. No rules were disabled. |
+| Full lint | Repository lint exits zero | FAIL — local | At 4738d78 full lint returned exit 1 with 73 errors and 23 warnings. Prior baseline 91090fd had 75 errors and 24 warnings. No suppression or rule changes. |
 | Hosted acceptance | Browser, API, Storage, OCR and QBO sandbox workflows succeed on the deployed pilot | BLOCKED — no verified deployment | Build and sandbox component results do not establish hosted acceptance. No pilot URL or deployment ID verified. |
 
 ## Linux OCR benchmark — December 2, 2026
@@ -231,3 +231,10 @@ Full lint now reports 108 errors and 33 warnings, down from 245 errors and 38 wa
 ### Lint verification batch
 
 Checkpoint 3224f7f passed 501 tests across 73 files, TypeScript, production build, and Git diff checks. The 15 test fixture files passed 57 focused tests. The download and attachment server changes passed 56 focused tests covering ownership, transport and pipeline behavior. React effects were not modified. Browser-specific effect acceptance remains open, including network calls, loading, empty responses, failure, refresh, and navigation.
+
+### Browser-verified lint batch
+
+- Baseline 91090fd had 75 errors and 24 warnings. Initial browser checks used an actual desktop Chrome executable driven by Playwright against localhost with API fixtures and external requests blocked. No live Supabase or QuickBooks acceptance is implied.
+- Workspace wording: open Audit packages in two tabs, open each profile menu, switch General to Finance, verify the second tab and labels update, reload the second tab, then switch to General. Before and after, the selection and corresponding labels were preserved, each page load made one companies and one token request, and no browser console or page errors were observed.
+- Package history: navigate to Packages, observe loading and an empty history, refresh and receive a controlled 503, refresh again and see the file, check and uncheck its selection, then navigate away and return. Before and after, the history request sequence was 200, 503, 200, 200. The expected console 503 appeared once and there were no uncaught page errors. The request controls returned to their ready state and the successful retry cleared the prior alert.
+- Verification: 501 tests across 73 files, TypeScript, a production build, focused ESLint on both changed components, and git diff checks passed. The other React effects and their browser journeys remain pending. This run did not verify sign-in, session recovery, authorized company switching, live uploads or package generation.
