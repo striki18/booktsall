@@ -17,7 +17,7 @@ import { requireOwnedEvidenceRequest, ownershipErrorStatus } from '@/lib/resourc
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
-  let authenticatedSupabase: any;
+  let authenticatedSupabase: Awaited<ReturnType<typeof requireAuthContext>>['supabase'];
   try { ({ supabase: authenticatedSupabase } = await requireAuthContext()); } catch (error) { const status = ownershipErrorStatus(error); return NextResponse.json({ error: status === 401 ? 'Authentication required' : 'Forbidden' }, { status: status ?? 500 }); }
 
   // Validate UUID format

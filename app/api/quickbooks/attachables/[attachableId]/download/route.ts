@@ -63,7 +63,7 @@ export async function GET(
     const register = buildEvidenceRegister(transactions, normalized);
 
     // Find the matched record for this attachable
-    const matchedRecord = register.find((m: any) => m.attachableId === attachableId);
+    const matchedRecord = register.find((m) => m.attachableId === attachableId);
     
     let txnType = 'Unknown';
     let docNumber = 'Unknown';

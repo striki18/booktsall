@@ -17,7 +17,7 @@ import { requireOwnedEngagement, ownershipErrorStatus } from '@/lib/resource-acc
  *   6. Return JSON with packageId, downloadUrl, expiresIn.
  */
 export async function GET(request: NextRequest) {
-  let authenticatedSupabase: any; try { ({ supabase: authenticatedSupabase } = await requireAuthContext()); } catch (error) { const status = ownershipErrorStatus(error); return NextResponse.json({ error: status === 401 ? 'Authentication required' : 'Forbidden' }, { status: status ?? 500 }); }
+  let authenticatedSupabase: Awaited<ReturnType<typeof requireAuthContext>>['supabase']; try { ({ supabase: authenticatedSupabase } = await requireAuthContext()); } catch (error) { const status = ownershipErrorStatus(error); return NextResponse.json({ error: status === 401 ? 'Authentication required' : 'Forbidden' }, { status: status ?? 500 }); }
 
   // Extract the package ID from the route parameters.
   // Next.js provides params as a Promise in the second argument, but in this

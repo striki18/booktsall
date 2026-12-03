@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { downloadAttachableBytes } from './quickbooks';
+import type { buildEvidenceRegister } from './evidence';
 
 export interface DownloadFileResult {
   success: boolean;
@@ -33,7 +34,7 @@ export interface DownloadProgress {
   currentFile?: string; stage: 'started' | 'in_progress' | 'completed' | 'failed';
 }
 
-export async function downloadAllAttachments(matched: any[], startDate: string, endDate: string, onProgress?: (progress: DownloadProgress) => void, requestedRealmId?: string) {
+export async function downloadAllAttachments(matched: ReturnType<typeof buildEvidenceRegister>, startDate: string, endDate: string, onProgress?: (progress: DownloadProgress) => void, requestedRealmId?: string) {
   const destFolder = path.join(/* turbopackIgnore: true */ os.tmpdir(), 'zevidt-attachments');
   if (!fs.existsSync(/* turbopackIgnore: true */ destFolder)) fs.mkdirSync(/* turbopackIgnore: true */ destFolder, { recursive: true });
   const sanitize = (value: string) => value.replace(/[\\/:*?"<>|]/g, '_');
