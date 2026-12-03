@@ -62,7 +62,7 @@ jobs:
                          '-e','NEXT_PUBLIC_SUPABASE_URL=https://combined-ci.invalid',
                          '-e','NEXT_PUBLIC_SUPABASE_ANON_KEY=ci-only','-e','SUPABASE_SERVICE_ROLE_KEY=ci-only',
                          'booktsall-combined:ci',env=env)
-                  docker('exec','-d',name,'node','node_modules/next/dist/bin/next','start','-H','0.0.0.0')
+                  docker('exec','-d',name,'sh','-c','node node_modules/next/dist/bin/next start -H 0.0.0.0 -p 3000 >/tmp/booktsall-next.log 2>&1')
                   for attempt in range(24):
                       try:
                           if status('http://127.0.0.1:3000/login') == 200 and status('http://127.0.0.1:8788/healthz') == 200:
@@ -70,6 +70,7 @@ jobs:
                       except OSError:
                           time.sleep(.5)
                   else:
+                      subprocess.run(['docker','exec',name,'cat','/tmp/booktsall-next.log'],check=False)
                       raise RuntimeError('Services did not become healthy')
                   row['startupSeconds'] = time.monotonic()-start
                   row['idleBytes'] = int(docker('exec',name,'cat','/sys/fs/cgroup/memory.current'))
