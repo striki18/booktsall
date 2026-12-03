@@ -43,7 +43,7 @@ Application review checkpoint: codex/hosted-pilot-review at 15001d2. Hosted pilo
 | Worker image | Verify Linux OCR and queue recovery independently | PASS — Linux component CI | Run 46925752083 verified Linux recognition. Run 47065841720 measured individual memory and concurrent rejection/retry. Run 47065940872 verified disposable PostgreSQL lease recovery. Hosted runner recovery remains open. |
 | Migration rollout | Apply only upload migrations 01900 and 02000 to the new development project | PASS — live sandbox | Backup checksum matched the restored archive. Both migrations committed in one verified transaction on the isolated development project. RLS, grants, trigger and the original 86 / 1 / 0 row counts passed. |
 | Vercel secrets and redirects | Configured secrets and verified HTTPS callback URLs | BLOCKED — hosted origin and callbacks | Vercel Production environment is configured with sandbox credentials and stable server keys. Deployment origin, Supabase redirects, Intuit callback and worker origin are unverified. Upload flag remains disabled. |
-| Full lint | Repository lint exits zero | FAIL — local | On application checkpoint 15001d2, full lint returned exit 1 with 94 errors and 28 warnings. Prior counts are historical. |
+| Full lint | Repository lint exits zero | FAIL — local | At 3224f7f, full lint exited 1 with 75 errors and 24 warnings. Baseline fc56a59 had 94 errors and 28 warnings. No rules were disabled. |
 | Hosted acceptance | Browser, API, Storage, OCR and QBO sandbox workflows succeed on the deployed pilot | BLOCKED — no verified deployment | Build and sandbox component results do not establish hosted acceptance. No pilot URL or deployment ID verified. |
 
 ## Linux OCR benchmark — December 2, 2026
@@ -226,3 +226,8 @@ Full lint now reports 108 errors and 33 warnings, down from 245 errors and 38 wa
 - Verification after auth and token type cleanup: 501 tests across 73 files passed, TypeScript and the local production build passed, and git diff checks passed. Full ESLint still fails with 94 errors and 28 warnings. No merge or deployment was performed.
 - Experimental OCR run: https://github.com/striki18/booktsall/actions/runs/47125811524. Both modes tested the same 100 synthetic documents, using embedded PDF text first and actual matching logic with QBO disabled. Deskewed Tesseract produced correct vendor/reference/date/total outcomes of 95/93/98/82, 31 reviews, 0 unsafe candidates and 38.059 seconds. RapidOCR 3.10.0 with ONNX Runtime 1.32.0 CPU produced 100/100/99/92, 20 reviews, 0 unsafe candidates and 224.282 seconds. Peak resident process sizes from GNU time were 187,508 KiB and 620,384 KiB respectively. These are not combined application memory measurements.
 - The existing three-engine baseline had 20 reviews and 0 unsafe candidates. RapidOCR matched its review count, including all eight credit notes still requiring review. Retain the current default pending held-out data, ARM64 and combined-application resource tests. No paid services or real attachments were used.
+
+
+### Lint verification batch
+
+Checkpoint 3224f7f passed 501 tests across 73 files, TypeScript, production build, and Git diff checks. The 15 test fixture files passed 57 focused tests. The download and attachment server changes passed 56 focused tests covering ownership, transport and pipeline behavior. React effects were not modified. Browser-specific effect acceptance remains open, including network calls, loading, empty responses, failure, refresh, and navigation.
