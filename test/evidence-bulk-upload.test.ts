@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { uploadEvidenceFiles } from '../lib/evidence-bulk-upload';
+import { submitDirectEvidenceFile, uploadEvidenceFiles } from '../lib/evidence-bulk-upload';
 
 const files = (count: number) => Array.from({ length: count }, (_, i) => new File(['%PDF-fixture'], `document-${i}.pdf`, { type: 'application/pdf' }));
 describe('public bulk evidence uploads', () => {
@@ -34,5 +34,33 @@ describe('public bulk evidence uploads', () => {
     const result = await uploadEvidenceFiles(files(3), submit, () => {}, () => {});
     expect(submit).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ uploaded: 0, uncertain: 'document-0.pdf', notSent: 2 });
+  });
+});
+
+
+describe('direct Storage upload recovery', () => {
+  it('reconciles a lost PUT response with the same ticket and no second upload', async () => {
+    const backing = new Map<string, string>();
+    const [file] = files(1);
+    const endpoint = '/api/firm/inbox/documents';
+    const host = 'https://storage.example.test';
+    const setup = Response.json({ uploadUrl: host + '/storage/v1/object/upload/sign/evidence/inbox/test/file.pdf', ticket: 'same-ticket' });
+    const done = Response.json({ documents: [{ id: 'doc-1', filename: file.name }], uploaded: 1 });
+    const request = vi.fn().mockResolvedValueOnce(setup).mockRejectedValueOnce(new TypeError('Lost response')).mockResolvedValueOnce(done);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', host);
+    vi.stubGlobal('fetch', request);
+    vi.stubGlobal('sessionStorage', { getItem: (key: string) => backing.get(key) ?? null,
+      setItem: (key: string, value: string) => backing.set(key, value), removeItem: (key: string) => backing.delete(key) });
+    try {
+      await expect(submitDirectEvidenceFile(endpoint, file)).rejects.toThrow('Lost response');
+      await expect(submitDirectEvidenceFile(endpoint, file)).resolves.toBe(done);
+      expect(request).toHaveBeenCalledTimes(3);
+      expect(request.mock.calls[1][1]).toMatchObject({ method: 'PUT', redirect: 'error', credentials: 'omit' });
+      expect(JSON.parse(request.mock.calls[2][1].body)).toEqual({ action: 'finalize', ticket: 'same-ticket' });
+      expect(backing.size).toBe(0);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
   });
 });

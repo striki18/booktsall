@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
 
     const buildInboxLink = inboxLinkBuilder();
     // Get or create company inbox
-    let { data: inbox, error: inboxError } = await supabaseAdmin
+    const { data: existingInbox, error: inboxError } = await supabaseAdmin
       .from('company_inboxes')
       .select('*')
       .eq('realm_id', realm_id)
@@ -37,6 +37,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to fetch inbox' }, { status: 500 });
     }
 
+    let inbox = existingInbox;
     if (!inbox) {
       // Create new inbox with a secure token
       const token = createStoredInboxToken();

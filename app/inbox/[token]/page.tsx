@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from 'react';
-import { uploadEvidenceFiles, type BulkUploadResult } from '@/lib/evidence-bulk-upload';
+import { submitDirectEvidenceFile, uploadEvidenceFiles, type BulkUploadResult } from '@/lib/evidence-bulk-upload';
 import { ZevidtLogo } from '@/app/quickbooks/icons';
 import styles from './page.module.css';
 
@@ -67,24 +67,22 @@ export default function InboxPage({
     if (!token) return;
     const fetchInbox = async () => {
       try {
-        const res = await fetch(`/api/inbox/${token}`);
+        const res = await fetch(`/api/inbox/${encodeURIComponent(token)}`);
         if (!res.ok) {
           throw new Error('Inbox not found');
         }
         const data = await res.json();
         setInbox(data.inbox);
-        const questionResponse = await fetch(`/api/inbox/${resolvedTokenForRequest(token)}/questions`, { cache: 'no-store' });
+        const questionResponse = await fetch(`/api/inbox/${encodeURIComponent(token)}/questions`, { cache: 'no-store' });
         if (questionResponse.ok) setQuestions(await questionResponse.json());
-      } catch (e: any) {
-        setError(e.message);
+      } catch (error) {
+        setError(error instanceof Error ? error.message : 'Unable to load inbox');
       } finally {
         setLoading(false);
       }
     };
     fetchInbox();
   }, [token]);
-
-  const resolvedTokenForRequest = (value: string) => encodeURIComponent(value);
 
   const submitQuestionReply = async (questionId: string) => {
     if (!token) return;
@@ -93,7 +91,7 @@ export default function InboxPage({
     setQuestionSaving(questionId);
     setQuestionNotice(null);
     try {
-      const response = await fetch(`/api/inbox/${resolvedTokenForRequest(token)}/questions`, {
+      const response = await fetch(`/api/inbox/${encodeURIComponent(token)}/questions`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ questionId, body, includeInPackage: exceptionDetails[questionId]?.shared ?? false, expectedDate: exceptionDetails[questionId]?.shared ? exceptionDetails[questionId].date || null : null }),
       });
       const saved = await response.json();
@@ -151,7 +149,13 @@ export default function InboxPage({
 
     try {
       const result = await uploadEvidenceFiles<UploadedFile>(files,
-        body => fetch(`/api/inbox/${encodeURIComponent(token)}/documents`, { method: 'POST', body }),
+        body => {
+          const endpoint = `/api/inbox/${encodeURIComponent(token)}/documents`;
+          const file = body.get('files');
+          return process.env.NEXT_PUBLIC_ZEVIDT_DIRECT_UPLOAD === '1' && file instanceof File
+            ? submitDirectEvidenceFile(endpoint, file)
+            : fetch(endpoint, { method: 'POST', body });
+        },
         document => setUploadedFiles(previous => [document, ...previous]),
         (current, total) => setUploadProgress({ current, total }));
       setUploadResult(result);

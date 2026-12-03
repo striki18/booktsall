@@ -1,3 +1,4 @@
+import { stageDirectEvidenceUpload } from '@/lib/direct-evidence-upload';
 import { inboxTokenLookup } from '@/lib/inbox-link';
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
@@ -51,20 +52,47 @@ export async function POST(
     }
 
     const realmId = inbox.realm_id;
-    const quota = await supabaseAdmin.rpc('claim_public_inbox_upload', { p_realm_id: realmId });
-    if (quota.error || typeof quota.data !== 'boolean') return NextResponse.json({ error: 'Upload temporarily unavailable' }, { status: 503 });
-    if (!quota.data) return NextResponse.json({ error: 'Upload limit reached. Try again later.' }, { status: 429, headers: { 'Retry-After': '600' } });
-    const formData = await request.formData();
-    const files = formData.getAll('files');
+    const claimQuota = async () => {
+      const quota = await supabaseAdmin.rpc('claim_public_inbox_upload', { p_realm_id: realmId });
+      if (quota.error || typeof quota.data !== 'boolean') return NextResponse.json({ error: 'Upload temporarily unavailable' }, { status: 503 });
+      if (!quota.data) return NextResponse.json({ error: 'Upload limit reached. Try again later.' }, { status: 429, headers: { 'Retry-After': '600' } });
+    };
 
-    if (!files || files.length === 0) {
-      return NextResponse.json({ error: 'No files provided' }, { status: 400 });
-    }
-    if (files.length > MAX_EVIDENCE_UPLOAD_FILES) {
-      return NextResponse.json({ error: `A maximum of ${MAX_EVIDENCE_UPLOAD_FILES} files can be uploaded at once` }, { status: 400 });
-    }
-    if (files.some((file) => !(file instanceof File))) {
-      return NextResponse.json({ error: 'Only file uploads are allowed' }, { status: 400 });
+    let staged: { id: string; path: string } | undefined;
+    let files: File[];
+    if (request.headers?.get('content-type')?.split(';')[0].trim() === 'application/json') {
+      const result = await stageDirectEvidenceUpload(request, {
+        binding: ['public-inbox', realmId, token],
+        folder: (id) => `inbox/${realmId}/${id}`,
+        reserve: (id, storage_path) => supabaseAdmin.rpc('reserve_direct_evidence_upload', { p_id: id, p_realm: realmId, p_storage_path: storage_path }),
+        bucket: supabaseAdmin.storage.from('evidence'),
+        beforePrepare: claimQuota,
+      });
+      if (result instanceof Response) return result;
+      staged = result;
+      const { data: existing, error } = await supabaseAdmin.from('inbox_documents')
+        .select('id,filename,content_type,file_size,uploaded_at,processing_status,processing_error,storage_path')
+        .eq('realm_id', realmId).eq('id', staged.id).maybeSingle();
+      if (error) return NextResponse.json({ error: 'Unable to reconcile upload' }, { status: 503 });
+      if (existing) {
+        const { storage_path, ...document } = existing;
+        if (storage_path !== staged.path) return NextResponse.json({ error: 'Upload identity conflict' }, { status: 409 });
+        return NextResponse.json({ uploaded: 1, documents: [document] });
+      }
+      const stored = await result.readFile();
+      if (stored instanceof Response) return stored;
+      files = [stored];
+    } else {
+      const denied = await claimQuota();
+      if (denied) return denied;
+      const formData = await request.formData();
+      const values = formData.getAll('files');
+      if (values.length === 0) return NextResponse.json({ error: 'No files provided' }, { status: 400 });
+      if (values.length > MAX_EVIDENCE_UPLOAD_FILES) {
+        return NextResponse.json({ error: `A maximum of ${MAX_EVIDENCE_UPLOAD_FILES} files can be uploaded at once` }, { status: 400 });
+      }
+      if (values.some((file) => !(file instanceof File))) return NextResponse.json({ error: 'Only file uploads are allowed' }, { status: 400 });
+      files = values as File[];
     }
 
     const validatedFiles = await Promise.all((files as File[]).map(async (file) => ({
@@ -81,27 +109,30 @@ export async function POST(
     for (const { file, validation } of validatedFiles) {
       if (!validation.valid) continue;
       const fileExt = file.name.split('.').pop() || '';
-      const documentId = crypto.randomUUID();
+      const documentId = staged?.id ?? crypto.randomUUID();
       const fileName = `document.${fileExt}`;
-      const storagePath = `inbox/${realmId}/${documentId}/${fileName}`;
+      const storagePath = staged?.path ?? `inbox/${realmId}/${documentId}/${fileName}`;
 
-      // Upload to Supabase storage
-      const { error: uploadError } = await supabaseAdmin.storage
-        .from('evidence')
-        .upload(storagePath, file, {
-          contentType: validation.contentType,
-          upsert: false,
-        });
+      if (!staged) {
+        // Upload to Supabase storage
+        const { error: uploadError } = await supabaseAdmin.storage
+          .from('evidence')
+          .upload(storagePath, file, {
+            contentType: validation.contentType,
+            upsert: false,
+          });
 
-      if (uploadError) {
-        console.error('Inbox Storage upload failed');
-        return NextResponse.json({ error: 'Failed to upload file' }, { status: 500 });
+        if (uploadError) {
+          console.error('Inbox Storage upload failed');
+          return NextResponse.json({ error: 'Failed to upload file' }, { status: 500 });
+        }
       }
 
       // Store document metadata
       const { data: document, error: docError } = await supabaseAdmin
         .from('inbox_documents')
         .insert({
+          ...(staged ? { id: documentId } : {}),
           realm_id: realmId,
           storage_path: storagePath,
           filename: file.name,
@@ -111,7 +142,17 @@ export async function POST(
         .select()
         .single();
 
-      if (docError) {
+      if (docError || !document) {
+        if (staged) {
+          const { data: recovered, error } = await supabaseAdmin.from('inbox_documents')
+            .select('id,filename,content_type,file_size,uploaded_at,processing_status,processing_error,storage_path')
+            .eq('realm_id', realmId).eq('id', documentId).maybeSingle();
+          if (!error && recovered?.storage_path === storagePath) {
+            const saved = { ...recovered };
+            delete saved.storage_path;
+            return NextResponse.json({ uploaded: 1, documents: [saved] });
+          }
+        }
         console.error('Inbox document metadata insert failed');
         return NextResponse.json({ error: 'Failed to save document metadata' }, { status: 500 });
       }
@@ -122,7 +163,7 @@ export async function POST(
       let processingError: string | null = null;
       let evidenceResult: EvidenceIngestionResult | null = null;
       try {
-        const collectionRequestId = await findLatestCollectionRequest(realmId);
+        const collectionRequestId = staged ? null : await findLatestCollectionRequest(realmId);
         if (collectionRequestId) {
           const { error: startedError } = await supabaseAdmin
             .from('inbox_documents')

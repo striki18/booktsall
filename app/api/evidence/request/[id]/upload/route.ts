@@ -2,6 +2,7 @@ import { NextResponse, NextRequest } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { requireOwnedEvidenceRequest, ownershipErrorStatus } from '@/lib/resource-access';
 import { supabaseAdmin } from '@/lib/supabase-admin';
+import { stageDirectEvidenceUpload } from '@/lib/direct-evidence-upload';
 import { validateEvidenceFile } from '@/lib/upload-validation';
 
 /**
@@ -34,21 +35,36 @@ export async function POST(
       return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
     }
 
-    const { supabase, user } = await requireOwnedEvidenceRequest(id);
+    const { supabase, user, realmId, engagementId } = await requireOwnedEvidenceRequest(id);
 
-    // Parse multipart/form-data
-    let formData: FormData;
-    try {
-      formData = await request.formData();
-    } catch (e) {
-      // If parsing form data fails (e.g., no multipart body), treat as missing file
-      return NextResponse.json({ error: 'file is required' }, { status: 400 });
-    }
-
-    const file = formData.get('file');
-    // The `file` should be a File object
-    if (!(file instanceof File)) {
-      return NextResponse.json({ error: 'file is required' }, { status: 400 });
+    let staged: { id: string; path: string } | undefined;
+    let file: File;
+    if (request.headers?.get('content-type')?.split(';')[0].trim() === 'application/json') {
+      const result = await stageDirectEvidenceUpload(request, {
+        binding: ['evidence-request', realmId, user.id, engagementId, id],
+        folder: (documentId) => `${engagementId}/${id}/${documentId}`,
+        reserve: (id, storage_path) => supabaseAdmin.rpc('reserve_direct_evidence_upload', { p_id: id, p_realm: realmId, p_storage_path: storage_path }),
+        bucket: supabaseAdmin.storage.from('evidence'),
+      });
+      if (result instanceof Response) return result;
+      staged = result;
+      const { data: existing, error } = await supabaseAdmin.from('evidence_documents')
+        .select('id,evidence_request_id,storage_path,filename,content_type,file_size,uploaded_at')
+        .eq('id', staged.id).eq('evidence_request_id', id).maybeSingle();
+      if (error) return NextResponse.json({ error: 'Unable to reconcile upload' }, { status: 503 });
+      if (existing) {
+        if (existing.storage_path !== staged.path) return NextResponse.json({ error: 'Upload identity conflict' }, { status: 409 });
+        return NextResponse.json({ id: existing.id, bucket: 'evidence', path: existing.storage_path,
+          filename: existing.filename, contentType: existing.content_type, size: existing.file_size, uploadedAt: existing.uploaded_at });
+      }
+      const stored = await result.readFile();
+      if (stored instanceof Response) return stored;
+      file = stored;
+    } else {
+      const formData = await request.formData().catch(() => null);
+      const input = formData?.get('file');
+      if (!(input instanceof File)) return NextResponse.json({ error: 'file is required' }, { status: 400 });
+      file = input;
     }
     const validation = await validateEvidenceFile(file);
     if (!validation.valid) return NextResponse.json({ error: validation.error }, { status: 400 });
@@ -70,16 +86,18 @@ export async function POST(
 
     // Upload file to Supabase Storage bucket "evidence"
     const safeFilename = file.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_');
-    const documentId = randomUUID();
-    const storagePath = `${data.engagement_id}/${data.id}/${documentId}_${safeFilename}`;
-    const { error: uploadError } = await supabaseAdmin
-      .storage
-      .from('evidence')
-      .upload(storagePath, file, { upsert: false, contentType: validation.contentType });
+    const documentId = staged?.id ?? randomUUID();
+    const storagePath = staged?.path ?? `${data.engagement_id}/${data.id}/${documentId}_${safeFilename}`;
+    if (!staged) {
+      const { error: uploadError } = await supabaseAdmin
+        .storage
+        .from('evidence')
+        .upload(storagePath, file, { upsert: false, contentType: validation.contentType });
 
-    if (uploadError) {
-      // Return the Supabase error message directly
-      return NextResponse.json({ error: 'Unable to store evidence document' }, { status: 500 });
+      if (uploadError) {
+        // Return the Supabase error message directly
+        return NextResponse.json({ error: 'Unable to store evidence document' }, { status: 500 });
+      }
     }
     // Persist metadata in the database
     const { data: insertData, error: insertError } = await supabaseAdmin
@@ -113,7 +131,7 @@ export async function POST(
       size: file.size,
       uploadedAt: record?.uploaded_at,
     });
-    } catch (e: any) {
+    } catch (e) {
       const status = ownershipErrorStatus(e);
       return NextResponse.json({ error: status === 401 ? 'Authentication required' : status === 403 ? 'Forbidden' : status ? 'Ownership check failed' : 'Upload failed' }, { status: status ?? 500 });
     }

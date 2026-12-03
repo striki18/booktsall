@@ -3,6 +3,7 @@
 import { ChangeEvent, DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WorkspaceHeader, useWordingMode } from "@/app/quickbooks/icons";
 import { buildQboTransactionUrl } from "@/lib/qbo-links";
+import { submitDirectEvidenceFile } from "@/lib/evidence-bulk-upload";
 import { escapeCsvValue } from "@/lib/csv";
 import { DocumentTable } from "./components/document-table";
 import { DocumentToolbar } from "./components/document-toolbar";
@@ -163,19 +164,30 @@ export default function DocumentsPage() {
       return;
     }
 
-    const formData = new FormData();
-    acceptedFiles.forEach((file) => formData.append("files", file));
     setIsUploading(true);
     setMessage("");
+    let uploaded = 0;
     try {
-      const response = await fetch("/api/firm/inbox/documents", { method: "POST", body: formData });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || "Upload failed");
+      const endpoint = "/api/firm/inbox/documents";
+      if (process.env.NEXT_PUBLIC_ZEVIDT_DIRECT_UPLOAD === "1") {
+        for (const file of acceptedFiles) {
+          const finalized = await submitDirectEvidenceFile(endpoint, file);
+          const result = await finalized.json();
+          if (!finalized.ok || result.uploaded !== 1) throw new Error(result.error || "Unable to finalize upload");
+          uploaded++;
+        }
+      } else {
+        const formData = new FormData();
+        acceptedFiles.forEach((file) => formData.append("files", file));
+        const response = await fetch(endpoint, { method: "POST", body: formData });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "Upload failed");
+        uploaded = body.documents?.length ?? 0;
+      }
       await loadDocuments();
-      const uploaded = body.documents?.length ?? 0;
       setMessage(`${uploaded} document${uploaded === 1 ? "" : "s"} uploaded${rejectedCount ? `; ${rejectedCount} unsupported file${rejectedCount === 1 ? "" : "s"} skipped` : ""}.`);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Upload failed. Try again.");
+      setMessage(`${uploaded ? uploaded + " uploaded before the interruption. " : ""}${error instanceof Error ? error.message : "Upload failed. Try again."}`);
       await loadDocuments();
     } finally {
       setIsUploading(false);

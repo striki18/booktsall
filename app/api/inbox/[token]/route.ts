@@ -1,3 +1,4 @@
+import { POST as postInboxDocuments } from './documents/route';
 import { inboxTokenLookup } from '@/lib/inbox-link';
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
@@ -38,6 +39,10 @@ export async function POST(
 ) {
   try {
     const { token } = await params;
+
+    if (request.headers?.get('content-type')?.split(';')[0].trim() === 'application/json') {
+      return postInboxDocuments(request, { params: Promise.resolve({ token }) });
+    }
 
     // Verify inbox exists
     const { data: inbox, error: inboxError } = await supabaseAdmin

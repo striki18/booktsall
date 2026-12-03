@@ -21,10 +21,10 @@
 import { supabaseAdmin } from './supabase-admin';
 import {
   matchDocumentToTransactions,
-  ExtractedDocumentFields,
-  QBOTransaction,
-  MatchResult,
-  CandidateMatchDetail,
+  type ExtractedDocumentFields,
+  type QBOTransaction,
+  type MatchResult,
+  type CandidateMatchDetail,
   getCollectionRequestWithTransactions,
   extractFieldsFromText,
   extractTextFromDocument,

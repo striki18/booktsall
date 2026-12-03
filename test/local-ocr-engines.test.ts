@@ -101,3 +101,33 @@ describe('local OCR engine adapters', () => {
     expect(await readdir(tempRoot)).toEqual([]);
   });
 });
+
+
+describe('OCR service transport', () => {
+  it('keeps the configured fallback order and sends bytes only to the authenticated HTTPS worker', async () => {
+    const env = { ZEVIDT_OCR_SERVICE_URL: 'https://worker.example.test', ZEVIDT_OCR_SERVICE_KEY: '12'.repeat(32) };
+    const previousFetch = globalThis.fetch;
+    const send = vi.fn().mockResolvedValue(new Response(JSON.stringify({ text: 'scanned invoice' }), { status: 200 }));
+    globalThis.fetch = send;
+    try {
+      const engines = createLocalOcrEngines({ env });
+      expect(engines.map(engine => engine.name)).toEqual(['PaddleOCR', 'docTR', 'Tesseract']);
+      const buffer = Buffer.from('%PDF-1.7');
+      const input = { buffer, contentType: 'application/pdf', filename: 'private.pdf' };
+      await expect(engines[1].recognize(input)).resolves.toBe('scanned invoice');
+      const [url, options] = send.mock.calls[0];
+      expect(url.href).toBe('https://worker.example.test/recognize');
+      expect(options.headers['X-Booktsall-OCR-Engine']).toBe('docTR');
+      expect(options.redirect).toBe('error');
+      expect(Buffer.from(options.body)).toEqual(buffer);
+      expect(JSON.stringify(options.headers)).not.toContain('private.pdf');
+    } finally {
+      globalThis.fetch = previousFetch;
+    }
+  });
+
+  it('fails closed for partial configuration and non-HTTPS hosted origins', () => {
+    expect(() => createLocalOcrEngines({ env: { ZEVIDT_OCR_SERVICE_URL: 'https://worker.example.test' } })).toThrow('ZEVIDT_OCR_SERVICE_KEY');
+    expect(() => createLocalOcrEngines({ env: { ZEVIDT_OCR_SERVICE_URL: 'http://worker.example.test', ZEVIDT_OCR_SERVICE_KEY: '12'.repeat(32) } })).toThrow('Invalid OCR service origin');
+  });
+});

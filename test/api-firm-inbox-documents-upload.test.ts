@@ -1,9 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   requireAuth: vi.fn(),
   from: vi.fn(),
+  rpc: vi.fn(),
   upload: vi.fn(),
+  sign: vi.fn(), download: vi.fn(), info: vi.fn(),
   remove: vi.fn(),
   processInboxDocument: vi.fn(),
   updateRegisterForDocument: vi.fn(),
@@ -14,7 +16,8 @@ vi.mock('@/lib/auth', () => ({ requireAuth: mocks.requireAuth }));
 vi.mock('@/lib/supabase-admin', () => ({
   supabaseAdmin: {
     from: mocks.from,
-    storage: { from: () => ({ upload: mocks.upload, remove: mocks.remove }) },
+    rpc: mocks.rpc,
+    storage: { from: () => ({ upload: mocks.upload, remove: mocks.remove, createSignedUploadUrl: mocks.sign, download: mocks.download, info: mocks.info }) },
   },
 }));
 vi.mock('@/lib/document-extraction', () => ({ processInboxDocument: mocks.processInboxDocument }));
@@ -127,5 +130,63 @@ describe('firm upload ambiguous metadata outcomes', () => {
     expect(body).toMatchObject({ retained: true, documentId: mocks.insertedDocument?.id });
     expect(JSON.stringify(body)).not.toContain('PRIVATE_');
     expect(mocks.remove).not.toHaveBeenCalled();
+  });
+});
+
+describe('direct firm inbox upload', () => {
+  function send(body: Record<string, unknown>) {
+    return POST(new Request('http://localhost/api/firm/inbox/documents', { method: 'POST', body: JSON.stringify(body),
+      headers: { 'Content-Type': 'application/json' } }));
+  }
+  beforeEach(() => {
+    vi.stubEnv('ZEVIDT_DIRECT_UPLOAD_KEY', 'a1'.repeat(32));
+    mocks.rpc.mockResolvedValue({ data: true, error: null });
+    mocks.info.mockResolvedValue({ data: { size: 8 }, error: null });
+    mocks.sign.mockResolvedValue({ data: { signedUrl: 'https://storage.example.test/signed' }, error: null });
+    const query = { insert: vi.fn().mockResolvedValue({ error: null }), select: vi.fn(() => query), eq: vi.fn(() => query), maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }) };
+    mocks.from.mockReturnValue(query);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('accepts 20 MB declarations and requests a scoped non-upserting URL', async () => {
+    const response = await send({ action: 'prepare', name: 'new.pdf', size: 20 * 1024 * 1024, realmId: 'other' });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toContain('no-store');
+    expect(mocks.sign).toHaveBeenCalledWith(expect.stringMatching(/^inbox\/realm-1\/[a-f0-9-]+\/document\.pdf$/), { upsert: false });
+    expect((await send({ action: 'prepare', name: 'new.pdf', size: 20 * 1024 * 1024 + 1 })).status).toBe(400);
+    expect(mocks.sign).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not issue a signed upload URL when the reservation quota is exhausted', async () => {
+    mocks.rpc.mockResolvedValue({ data: false, error: null });
+    const response = await send({ action: 'prepare', name: 'new.pdf', size: 8 });
+    expect(response.status).toBe(429);
+    expect(response.headers.get('Retry-After')).toBe('600');
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  it('refuses to finalize a reservation from a different user or company', async () => {
+    const prepared = await send({ action: 'prepare', name: 'new.pdf', size: 8 });
+    const { ticket } = await prepared.json();
+    mocks.requireAuth.mockResolvedValue({ user: { id: 'user-2' }, realmId: 'realm-2' });
+    expect((await send({ action: 'finalize', ticket })).status).toBe(403);
+    expect(mocks.download).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unexpectedly large stored object before buffering it', async () => {
+    const { ticket } = await (await send({ action: 'prepare', name: 'new.pdf', size: 8 })).json();
+    mocks.info.mockResolvedValue({ data: { size: 21 * 1024 * 1024 }, error: null });
+    expect((await send({ action: 'finalize', ticket })).status).toBe(400);
+    expect(mocks.download).not.toHaveBeenCalled();
+  });
+
+  it('validates the actual downloaded bytes before creating a document record', async () => {
+    const { ticket } = await (await send({ action: 'prepare', name: 'new.pdf', size: 8 })).json();
+    mocks.download.mockResolvedValue({ data: new Blob(['notapdf!']), error: null });
+    const finalized = await send({ action: 'finalize', ticket });
+    expect(finalized.status).toBe(400);
+    expect((await finalized.json()).error).toContain('Unsupported');
+    expect(mocks.insertedDocument).toBeNull();
+    expect(mocks.upload).not.toHaveBeenCalled();
   });
 });
