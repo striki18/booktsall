@@ -1088,27 +1088,6 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
     return <span className={styles.connectionDot} aria-label="Not connected" />;
   };
 
-  // Render connection status text for header
-  const renderHeaderConnectionText = () => {
-    if (connectionStatus === 'checking') return 'Checking...';
-    if (connectionStatus === 'connected') return 'Connected';
-    return 'Not Connected';
-  };
-
-  // Render connection badge for cards
-  const renderConnectionBadge = () => {
-    if (connectionStatus === 'checking') {
-      return <span className={styles.badge + ' ' + styles.badgeChecking}>Checking...</span>;
-    }
-    if (connectionStatus === 'connected') {
-      return <span className={styles.badge + ' ' + styles.badgeConnected}>CONNECTED</span>;
-    }
-    if (connectionStatus === 'error') {
-      return <span className={styles.badge + ' ' + styles.badgeError}>ERROR</span>;
-    }
-    return <span className={styles.badge + ' ' + styles.badgeDisconnected}>NOT CONNECTED</span>;
-  };
-
   // Section renderers
   const renderWorkspaceActivity = () => {
     const allTransactions = workspaceTransactions.filter((transaction) => transaction.txnId);
@@ -1213,7 +1192,7 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
               <table className={styles.activityTable}>
                 <thead>
                   <tr>
-                    <th scope="col"><input type="checkbox" aria-label="Select all visible transactions" checked={transactions.length > 0 && transactions.every((transaction) => transaction.txnId && selectedActivityTxnIds.has(transaction.txnId))} onChange={() => setSelectedActivityTxnIds((current) => { const next = new Set(current); const allSelected = transactions.every((transaction) => transaction.txnId && next.has(transaction.txnId)); transactions.forEach((transaction) => { if (transaction.txnId) allSelected ? next.delete(transaction.txnId) : next.add(transaction.txnId); }); return next; })} /></th>
+                    <th scope="col"><input type="checkbox" aria-label="Select all visible transactions" checked={transactions.length > 0 && transactions.every((transaction) => transaction.txnId && selectedActivityTxnIds.has(transaction.txnId))} onChange={() => setSelectedActivityTxnIds((current) => { const next = new Set(current); const allSelected = transactions.every((transaction) => transaction.txnId && next.has(transaction.txnId)); transactions.forEach((transaction) => { if (!transaction.txnId) return; if (allSelected) next.delete(transaction.txnId); else next.add(transaction.txnId); }); return next; })} /></th>
                     <th scope="col">Date</th>
                     <th scope="col">Type</th>
                     <th scope="col">Number</th>
@@ -1235,7 +1214,7 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
                     ).values()];
                     return (
                       <tr key={transaction.txnId}>
-                        <td><input type="checkbox" aria-label={`Select transaction ${transaction.docNumber || transaction.txnId}`} checked={Boolean(transaction.txnId && selectedActivityTxnIds.has(transaction.txnId))} onChange={() => transaction.txnId && setSelectedActivityTxnIds((current) => { const next = new Set(current); next.has(transaction.txnId!) ? next.delete(transaction.txnId!) : next.add(transaction.txnId!); return next; })} /></td>
+                        <td><input type="checkbox" aria-label={`Select transaction ${transaction.docNumber || transaction.txnId}`} checked={Boolean(transaction.txnId && selectedActivityTxnIds.has(transaction.txnId))} onChange={() => { const id = transaction.txnId; if (!id) return; setSelectedActivityTxnIds((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; }); }} /></td>
                         <td>{transaction.date || '—'}</td>
                         <td>{transaction.txnType || '—'}</td>
                         <td>{transaction.docNumber || '—'}</td>
@@ -1626,12 +1605,12 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
             {visibleRows.length ? (
               <div className={styles.activityTableWrap}>
                 <table className={styles.registerTable}>
-                  <thead><tr><th><input type="checkbox" aria-label="Select all visible register rows" checked={visibleRows.length > 0 && visibleRows.every((row, index) => selectedEvidenceRowIds.has(evidenceSelectionKey(row, index)))} onChange={() => setSelectedEvidenceRowIds((current) => { const next = new Set(current); const allSelected = visibleRows.every((row, index) => next.has(evidenceSelectionKey(row, index))); visibleRows.forEach((row, index) => { const key = evidenceSelectionKey(row, index); allSelected ? next.delete(key) : next.add(key); }); return next; })} /></th><th>Date</th><th>Status</th><th>Transaction</th><th>Number</th><th>Name</th><th>Amount</th><th>Evidence</th><th>QuickBooks</th></tr></thead>
+                  <thead><tr><th><input type="checkbox" aria-label="Select all visible register rows" checked={visibleRows.length > 0 && visibleRows.every((row, index) => selectedEvidenceRowIds.has(evidenceSelectionKey(row, index)))} onChange={() => setSelectedEvidenceRowIds((current) => { const next = new Set(current); const allSelected = visibleRows.every((row, index) => next.has(evidenceSelectionKey(row, index))); visibleRows.forEach((row, index) => { const key = evidenceSelectionKey(row, index); if (allSelected) next.delete(key); else next.add(key); }); return next; })} /></th><th>Date</th><th>Status</th><th>Transaction</th><th>Number</th><th>Name</th><th>Amount</th><th>Evidence</th><th>QuickBooks</th></tr></thead>
                   <tbody>{visibleRows.map((row, index) => {
                     const qboUrl = buildQboTransactionUrl(row.qboTxnType ?? null, row.qboTxnId ?? row.attachedQboTxnId ?? null);
                     const selectionKey = evidenceSelectionKey(row, index);
                     return <tr key={selectionKey} className={styles.registerRow} onClick={() => setSelectedEvidenceRow(row)} tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') setSelectedEvidenceRow(row); }}>
-                      <td><input type="checkbox" aria-label={`Select register row ${row.qboTxnDocNumber || row.qboTxnId || index + 1}`} checked={selectedEvidenceRowIds.has(selectionKey)} onClick={(event) => event.stopPropagation()} onChange={() => setSelectedEvidenceRowIds((current) => { const next = new Set(current); next.has(selectionKey) ? next.delete(selectionKey) : next.add(selectionKey); return next; })} /></td>
+                      <td><input type="checkbox" aria-label={`Select register row ${row.qboTxnDocNumber || row.qboTxnId || index + 1}`} checked={selectedEvidenceRowIds.has(selectionKey)} onClick={(event) => event.stopPropagation()} onChange={() => setSelectedEvidenceRowIds((current) => { const next = new Set(current); if (next.has(selectionKey)) next.delete(selectionKey); else next.add(selectionKey); return next; })} /></td>
                       <td>{row.qboTxnDate || '—'}</td>
                       <td><span className={`${styles.registerStatus} ${styles[`registerStatus_${row.registerState}`]}`}>{stateLabels[row.registerState]}</span></td>
                       <td>{row.qboTxnType || (row.qboTxnId ? 'Transaction' : 'Unlinked document')}</td>
@@ -1740,17 +1719,10 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
   };
 
   const [missingTransactions, setMissingTransactions] = useState<MissingTransaction[]>([]);
-  const [fetchingMissing, setFetchingMissing] = useState(false);
 
   const missingQueryKey = generationResult?.success && realmId
     ? `${realmId}:${startDate}:${endDate}`
     : null;
-  const [previousMissingQueryKey, setPreviousMissingQueryKey] = useState<string | null>(null);
-  if (previousMissingQueryKey !== missingQueryKey) {
-    setPreviousMissingQueryKey(missingQueryKey);
-    if (missingQueryKey) setFetchingMissing(true);
-  }
-
   useEffect(() => {
     if (!missingQueryKey) return;
     const controller = new AbortController();
@@ -1767,9 +1739,6 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) console.error('Failed to fetch missing transactions:', error);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setFetchingMissing(false);
       });
     return () => controller.abort();
   }, [missingQueryKey, startDate, endDate]);

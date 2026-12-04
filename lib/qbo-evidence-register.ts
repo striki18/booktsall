@@ -327,6 +327,14 @@ export async function analyzeQboSide(
   allMatchResults: Map<string, MatchResult>,
   collectionRequestId: string | undefined,
   realmId: string
+): Promise<RegisterEntry[]>;
+export async function analyzeQboSide(
+  transactions: RegisterTransaction[],
+  attachables: RegisterAttachment[],
+  inboxDocuments: RegisterDocument[],
+  documentFields: Map<string, ExtractedDocumentFields>,
+  allMatchResults: Map<string, MatchResult>,
+  collectionRequestId: string | undefined
 ): Promise<RegisterEntry[]> {
   const entries: RegisterEntry[] = [];
 
@@ -723,16 +731,6 @@ export function resolveStateConflicts(entries: RegisterEntry[]): RegisterEntry[]
 
   return entries;
 }
-function getStatePriority(state: QboRegisterState): number {
-  const priorities: Record<QboRegisterState, number> = {
-    'MATCHED': 4,
-    'WRONG_MATCHED': 3,
-    'REVIEW_REQUIRED': 2,
-    'MISSING': 1,
-  };
-  return priorities[state] || 0;
-}
-
 function createRegisterEntry(entry: RegisterEntry): RegisterEntry {
   return entry;
 }
@@ -829,7 +827,7 @@ export async function persistRegisterEntries(
       // Entry has a QBO transaction ID - use RPC function for atomic upsert
       // The function uses ON CONFLICT (realm_id, qbo_txn_id) WHERE qbo_txn_id IS NOT NULL
       // matching the partial unique index: ux_qbo_evidence_register_one_per_txn
-      const { data, error } = await supabaseAdmin.rpc('upsert_qbo_evidence_register_txn', {
+      const { error } = await supabaseAdmin.rpc('upsert_qbo_evidence_register_txn', {
         p_realm_id: payload.realm_id,
         p_collection_request_id: payload.collection_request_id,
         p_qbo_txn_id: payload.qbo_txn_id,
@@ -1107,6 +1105,12 @@ export async function updateRegisterForDocument(
   docFields: ExtractedDocumentFields,
   isDuplicate?: boolean | null, // Legacy - DUPLICATE state removed in 4-state model
   duplicateOfDocumentId?: string | null // Legacy - DUPLICATE state removed in 4-state model
+): Promise<RegisterEntry | null>;
+export async function updateRegisterForDocument(
+  documentId: string,
+  realmId: string,
+  collectionRequestId: string | undefined,
+  matchResult: MatchResult
 ): Promise<RegisterEntry | null> {
   // Fetch existing register entries for this realm to check current state
   // A transaction's register identity is company-wide, even when a document
@@ -1314,7 +1318,7 @@ export async function updateRegisterForDocument(
     // Entry has a QBO transaction ID - use RPC function for atomic upsert
     // The function uses ON CONFLICT (realm_id, qbo_txn_id) WHERE qbo_txn_id IS NOT NULL
     // matching the partial unique index: ux_qbo_evidence_register_one_per_txn
-    const { data, error } = await supabaseAdmin.rpc('upsert_qbo_evidence_register_txn', {
+    const { error } = await supabaseAdmin.rpc('upsert_qbo_evidence_register_txn', {
       p_realm_id: payload.realm_id,
       p_collection_request_id: payload.collection_request_id,
       p_qbo_txn_id: payload.qbo_txn_id,

@@ -74,7 +74,7 @@ describe('firm inbox document upload', () => {
     mocks.processInboxDocument.mockResolvedValue({
       matchResult: { status: 'unmatched' }, extractedFields: {}, isDuplicate: false, duplicateOfDocumentId: null,
     });
-    mocks.from.mockImplementation((table: string) => {
+    mocks.from.mockImplementation(() => {
       const query: Record<string, unknown> = {};
       for (const method of ['select', 'eq', 'order', 'limit', 'update']) query[method] = vi.fn(() => query);
       query.insert = vi.fn((payload: Record<string, unknown>) => { mocks.insertedDocument = payload; return query; });

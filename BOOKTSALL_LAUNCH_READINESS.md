@@ -43,7 +43,7 @@ Application review checkpoint: codex/hosted-pilot-review at 15001d2. Hosted pilo
 | Worker image | Verify Linux OCR and queue recovery independently | PASS — Linux component CI | Run 46925752083 verified Linux recognition. Run 47065841720 measured individual memory and concurrent rejection/retry. Run 47065940872 verified disposable PostgreSQL lease recovery. Hosted runner recovery remains open. |
 | Migration rollout | Apply only upload migrations 01900 and 02000 to the new development project | PASS — live sandbox | Backup checksum matched the restored archive. Both migrations committed in one verified transaction on the isolated development project. RLS, grants, trigger and the original 86 / 1 / 0 row counts passed. |
 | Vercel secrets and redirects | Configured secrets and verified HTTPS callback URLs | BLOCKED — hosted origin and callbacks | Vercel Production environment is configured with sandbox credentials and stable server keys. Deployment origin, Supabase redirects, Intuit callback and worker origin are unverified. Upload flag remains disabled. |
-| Full lint | Repository lint exits zero | FAIL — local | Runtime typing: 9 errors and 15 warnings, down from 56 errors and 17 warnings at 781e7ac. Zero React Hooks diagnostics. |
+| Full lint | Repository lint exits zero | PASS — local | Full ESLint with zero warnings allowed exited 0. Baseline at 781e7ac was 56 errors and 17 warnings. Zero React Hooks diagnostics. |
 | Hosted acceptance | Browser, API, Storage, OCR and QBO sandbox workflows succeed on the deployed pilot | BLOCKED — no verified deployment | Build and sandbox component results do not establish hosted acceptance. No pilot URL or deployment ID verified. |
 
 ## Linux OCR benchmark — December 2, 2026
@@ -347,3 +347,10 @@ Before and after in Chrome against localhost with controlled API responses: init
 - Normalized report rows with absent IDs remain visible in the register, but cannot enter evidence candidate matching. Added coverage for this boundary and retained existing field parsing.
 - Preserved canonical register data through the package pipeline and replaced the untyped package-run database parameter with the actual Supabase client contract. The package-run test uses the real SDK with intercepted requests and checks realm, engagement, history ordering and version linkage.
 - TypeScript and diff checks passed. Focused report and matching tests (109), package pipeline tests (48), and package persistence and run tests (6) passed. The suites overlap.
+
+### Final lint and regression checkpoint (2026-12-04)
+
+- Full ESLint with zero warnings allowed, TypeScript, production build and Git diff checks exited 0. Full Vitest passed 504 tests across 73 files.
+- Replaced the remaining untyped test mock records without dropping assertions. Cleaned up unused register implementation bindings without changing its caller signatures. Preserved checkbox add/remove behavior and removed unused workspace state.
+- Chrome on the final production build used controlled responses. Verified Firm Inbox error, retry and rotation, Documents and Evidence Review empty views, invalid login recovery and reset submission, workspace deep-link settings and token display, rules refresh, package generation and missing-register request. Transaction and register select-all, individual deselection and clear-all matched the browser baseline. Zero uncaught errors.
+- Browser fixture verification does not close the live integration checklist. The legacy missing-document panel still needs to consume the canonical register shape before it can be marked correct with real rows.

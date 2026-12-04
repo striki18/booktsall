@@ -27,7 +27,7 @@ describe('register evidence association preservation', () => {
   beforeEach(() => vi.clearAllMocks());
   it('does not re-extract or rematch archived documents when rebuilding the register', async () => {
     let activeOnly = false;
-    const query: Record<string, any> = {};
+    const query: Record<string, unknown> = {};
     query.select = vi.fn(() => query);
     query.eq = vi.fn(() => query);
     query.is = vi.fn((column: string, value: unknown) => { activeOnly = column === 'archived_at' && value === null; return query; });
@@ -128,7 +128,7 @@ describe('register evidence association preservation', () => {
 
   it.each([true, false])('binds an unfamiliar QBO ID only when downloaded file bytes match: %s', async (sameBytes) => {
     const bytes = Buffer.from('actual source PDF');
-    const query: Record<string, any> = {};
+    const query: Record<string, unknown> = {};
     for (const method of ['select', 'eq', 'order', 'range']) query[method] = vi.fn(() => query);
     query.then = (resolve: (value: unknown) => unknown) => Promise.resolve({ data: [{ inbox_document_id: 'doc-A', qbo_attachable_id: 'old-id', qbo_attachment_status: 'verified', content_sha256: createHash('sha256').update(bytes).digest('hex'), evidence_role: 'primary', review_status: 'not_required' }], error: null }).then(resolve);
     mocks.from.mockReturnValue(query);
@@ -157,7 +157,7 @@ describe('register evidence association preservation', () => {
     const txns = ['txn-A', 'txn-B'].map(txnId => ({ txnId, txnType: 'Bill', date: '2026-10-01', vendor: 'Vendor', amount: 10, docNumber: txnId }));
     const doc = { id: 'doc-A', extracted_vendor: 'Vendor', extracted_amount: 10, extracted_date: '2026-10-01', extracted_document_number: 'txn-A' };
     mocks.from.mockImplementation((table: string) => {
-      const query: Record<string, any> = {};
+      const query: Record<string, unknown> = {};
       for (const method of ['select', 'eq', 'is', 'order', 'range']) query[method] = vi.fn(() => query);
       query.then = (resolve: (value: unknown) => unknown) => Promise.resolve({ data: table === 'inbox_documents' ? [doc] : [{ inbox_document_id: doc.id, qbo_attachable_id: '1009', qbo_attachment_status: 'verified' }], error: null }).then(resolve);
       return query;
