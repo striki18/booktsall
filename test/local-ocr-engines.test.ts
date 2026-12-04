@@ -131,3 +131,22 @@ describe('OCR service transport', () => {
     expect(() => createLocalOcrEngines({ env: { ZEVIDT_OCR_SERVICE_URL: 'http://worker.example.test', ZEVIDT_OCR_SERVICE_KEY: '12'.repeat(32) } })).toThrow('Invalid OCR service origin');
   });
 });
+
+it('configures the pilot with RapidOCR alone and removes its temporary input', async () => {
+  const tempRoot = await createTempRoot();
+  const run = vi.fn(async (_file: string, args: string[]) => {
+    expect(args[0]).toMatch(/rapidocr_worker\.py$/);
+    expect(await readFile(args[1], 'utf8')).toBe('local receipt');
+    return 'Receipt No: R-123';
+  });
+  const engines = createLocalOcrEngines({
+    env: { ZEVIDT_OCR_ORDER: 'RapidOCR', ZEVIDT_OCR_PYTHON: 'python-test.exe' },
+    tempRoot,
+    run,
+  });
+  expect(engines.map(engine => engine.name)).toEqual(['RapidOCR']);
+  await expect(engines[0].recognize({ buffer: Buffer.from('local receipt'), contentType: 'image/png' }))
+    .resolves.toBe('Receipt No: R-123');
+  expect(run).toHaveBeenCalledOnce();
+  expect(await readdir(tempRoot)).toEqual([]);
+});

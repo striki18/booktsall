@@ -10,7 +10,7 @@ const DEFAULT_ORDER = ['PaddleOCR', 'docTR', 'Tesseract'] as const;
 const PROCESS_TIMEOUT_MS = 120_000;
 const PROCESS_MAX_BUFFER = 20 * 1024 * 1024;
 
-type LocalOcrName = (typeof DEFAULT_ORDER)[number];
+type LocalOcrName = (typeof DEFAULT_ORDER)[number] | 'RapidOCR';
 type ProcessRunner = (file: string, args: string[]) => Promise<string>;
 
 interface LocalOcrOptions {
@@ -71,13 +71,17 @@ function workerPath(options: LocalOcrOptions): string {
 }
 
 async function recognizeWithPython(
-  engine: 'PaddleOCR' | 'docTR',
+  engine: Exclude<LocalOcrName, 'Tesseract'>,
   input: { buffer: Buffer; contentType: string },
   options: LocalOcrOptions,
 ): Promise<string> {
   const env = options.env ?? process.env;
   const python = pythonCommand(env);
   return withLocalInput(input, options, async (_directory, inputPath) => {
+    if (engine === 'RapidOCR') {
+      const worker = path.join(options.cwd ?? process.cwd(), 'scripts', 'ocr', 'rapidocr_worker.py');
+      return (await (options.run ?? runLocalProcess)(python.file, [...python.prefix, worker, inputPath])).trim();
+    }
     const args = [
       ...python.prefix,
       workerPath(options),
@@ -148,9 +152,9 @@ export function createLocalOcrEngines(options: LocalOcrOptions = {}): OcrEngine[
     ? [...DEFAULT_ORDER]
     : configuredOrder.split(',').map((name) => name.trim()).filter(Boolean);
 
-  const allowed = new Set<string>(DEFAULT_ORDER);
+  const allowed = new Set<string>([...DEFAULT_ORDER, 'RapidOCR']);
   if (requested.length === 0 || requested.some((name) => !allowed.has(name))) {
-    throw new Error('ZEVIDT_OCR_ORDER must list PaddleOCR, docTR, and/or Tesseract');
+    throw new Error('ZEVIDT_OCR_ORDER must list a supported OCR engine');
   }
   if (new Set(requested).size !== requested.length) {
     throw new Error('ZEVIDT_OCR_ORDER cannot contain duplicate engines');

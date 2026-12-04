@@ -1,0 +1,83 @@
+name: Pilot verification
+on:
+  push:
+    branches: [codex/hosted-pilot-review]
+  pull_request:
+    branches: [main, codex/hosted-pilot-review]
+permissions:
+  contents: read
+jobs:
+  application:
+    runs-on: ubuntu-24.04
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://benchmark.invalid
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: fixture-only
+      SUPABASE_SERVICE_ROLE_KEY: fixture-only
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint -- --max-warnings 0
+      - run: npm test
+      - run: npm run build
+      - run: npx tsc --noEmit
+      - run: npm audit --omit=dev
+  new-commit-secret-scan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan the changed commits with complete redaction
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TIP: ${{ github.sha }}
+        run: |
+          git cat-file -e "${BASE}^{commit}"
+          git cat-file -e "${TIP}^{commit}"
+          docker run --rm --network none -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/scan -v "$PWD:/scan:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git --redact=100 --no-banner --log-opts="$BASE..$TIP" /scan
+  rapid-worker:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and run the production RapidOCR worker image offline
+        run: |
+          docker build -t booktsall-rapid -f scripts/ocr/Dockerfile.rapidocr .
+          docker run --rm --network none --memory 2g --memory-swap 2g --cpus 2 booktsall-rapid sh -eu -c '
+            "$ZEVIDT_OCR_PYTHON" -c "from PIL import Image, ImageDraw, ImageFont; im=Image.new((\"RGB\"),(900,220),\"white\"); ImageDraw.Draw(im).text((24,40),\"TEST RECEIPT 12345\",fill=\"black\",font=ImageFont.load_default(size=44)); im.save(\"/tmp/receipt.png\"); im.save(\"/tmp/receipt.pdf\"); im.save(\"/tmp/oversized.pdf\",save_all=True,append_images=[im]*12)"
+            export ZEVIDT_OCR_SERVICE_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+            node scripts/ocr/hosted-worker.mjs &
+            worker=$!
+            trap "kill $worker" EXIT
+            node --input-type=module -e "
+              import {readFile} from \"node:fs/promises\";
+              import assert from \"node:assert/strict\";
+              const origin = \"http://127.0.0.1:8788\";
+              for (let attempt=0; attempt<50; attempt++) {
+                try { if ((await fetch(origin+\"/healthz\")).ok) break; } catch {}
+                await new Promise(resolve=>setTimeout(resolve,100));
+              }
+              const health = await (await fetch(origin+\"/healthz\")).json();
+              assert.deepEqual(health.engines,[\"RapidOCR\"]);
+              const auth = \"Bearer \"+process.env.ZEVIDT_OCR_SERVICE_KEY;
+              for (const [file,type,status] of [[\"receipt.png\",\"image/png\",200],[\"receipt.pdf\",\"application/pdf\",200],[\"oversized.pdf\",\"application/pdf\",422]]) {
+                const body=await readFile(\"/tmp/\"+file);
+                const response=await fetch(origin+\"/recognize\",{method:\"POST\",headers:{Authorization:auth,\"Content-Type\":type,\"X-Booktsall-OCR-Engine\":\"RapidOCR\"},body});
+                assert.equal(response.status,status);
+                if (status===200) assert.match((await response.json()).text,/12345/);
+              }
+            "
+          '
