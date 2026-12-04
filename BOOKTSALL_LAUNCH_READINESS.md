@@ -43,7 +43,7 @@ Application review checkpoint: codex/hosted-pilot-review at 15001d2. Hosted pilo
 | Worker image | Verify Linux OCR and queue recovery independently | PASS — Linux component CI | Run 46925752083 verified Linux recognition. Run 47065841720 measured individual memory and concurrent rejection/retry. Run 47065940872 verified disposable PostgreSQL lease recovery. Hosted runner recovery remains open. |
 | Migration rollout | Apply only upload migrations 01900 and 02000 to the new development project | PASS — live sandbox | Backup checksum matched the restored archive. Both migrations committed in one verified transaction on the isolated development project. RLS, grants, trigger and the original 86 / 1 / 0 row counts passed. |
 | Vercel secrets and redirects | Configured secrets and verified HTTPS callback URLs | BLOCKED — hosted origin and callbacks | Vercel Production environment is configured with sandbox credentials and stable server keys. Deployment origin, Supabase redirects, Intuit callback and worker origin are unverified. Upload flag remains disabled. |
-| Full lint | Repository lint exits zero | FAIL — local | React batch complete: full lint reported 57 errors and 17 warnings. No React Hooks diagnostics remain. |
+| Full lint | Repository lint exits zero | FAIL — local | Runtime typing baseline at 781e7ac: full lint reported 56 errors and 17 warnings, with zero React Hooks diagnostics. Subsequent batches require a fresh full lint count. |
 | Hosted acceptance | Browser, API, Storage, OCR and QBO sandbox workflows succeed on the deployed pilot | BLOCKED — no verified deployment | Build and sandbox component results do not establish hosted acceptance. No pilot URL or deployment ID verified. |
 
 ## Linux OCR benchmark — December 2, 2026
@@ -307,3 +307,9 @@ Before and after in Chrome against localhost with controlled API responses: init
 
 - Derived the user type from the authentication helper and checked the token exchange response shape before reading fields. Realm selection, PKCE and token encryption behavior are unchanged in the focused fixtures.
 - Eleven focused OAuth and token protection tests, file lint, TypeScript and diff checks passed. Live OAuth was not started.
+
+### Runtime typing: evidence requests and package manifest (2026-12-04)
+
+- Evidence request bodies now narrow unknown inputs before validation, and the update route retains the type of its authenticated ownership context. Focused upload and ownership tests, route lint, TypeScript and diff checks passed.
+- ZIP verification rejects malformed manifest objects and file entries without throwing. Seventeen focused package tests passed, including the malformed entry regression and existing hash mismatch checks. File lint, TypeScript and diff checks passed.
+- TransactionList typing exposed a nullable transaction-ID mismatch between the normalized report and register and matching contracts. The attempted change was removed pending a behavior-preserving boundary design.

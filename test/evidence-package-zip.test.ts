@@ -55,6 +55,18 @@ describe('evidence package ZIP assembly', () => {
     await expect(verifyEvidencePackageZip(bytes)).resolves.toEqual({ valid: true, errors: [] });
   });
 
+  it('reports a malformed manifest file record as invalid', async () => {
+    const zip = new AdmZip(await buildEvidencePackageZip('malformed-package', []));
+    zip.updateFile('evidence_package_manifest.json', Buffer.from(JSON.stringify({
+      schemaVersion: 1, status: 'complete', expectedAttachmentCount: 1, files: [null], failedFiles: [],
+    })));
+
+    await expect(verifyEvidencePackageZip(zip.toBuffer())).resolves.toEqual({
+      valid: false,
+      errors: ['Manifest file record is invalid'],
+    });
+  });
+
   it('rejects tampered evidence bytes and unexpected ZIP entries', async () => {
     const source = await buildEvidencePackageZip('verify-package', [{
       documentId: 'doc-1', folderName: 'Invoices', fileName: 'invoice.pdf', buffer: Buffer.from('original-bytes'),

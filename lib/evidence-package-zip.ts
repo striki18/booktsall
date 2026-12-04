@@ -151,22 +151,35 @@ export async function verifyEvidencePackageZip(zipBuffer: Buffer): Promise<{ val
   const errors: string[] = duplicateEntries.map((name) => `Duplicate ZIP entry: ${name}`);
   const manifestBytes = entries.get('evidence_package_manifest.json');
   if (!manifestBytes) return { valid: false, errors: [...errors, 'Manifest missing'] };
-  let manifest: any;
+  let manifest: unknown;
   try {
     manifest = JSON.parse(manifestBytes.toString('utf8'));
   } catch {
     return { valid: false, errors: [...errors, 'Manifest is not valid JSON'] };
   }
-  if (manifest.schemaVersion !== 1 || !Array.isArray(manifest.files) || !Array.isArray(manifest.failedFiles)) {
-    errors.push('Manifest schema is invalid');
+  if (!manifest || typeof manifest !== 'object' ||
+      !('schemaVersion' in manifest) || manifest.schemaVersion !== 1 ||
+      !('files' in manifest) || !Array.isArray(manifest.files) ||
+      !('failedFiles' in manifest) || !Array.isArray(manifest.failedFiles)) {
+    return { valid: false, errors: [...errors, 'Manifest schema is invalid'] };
   }
-  if (manifest.status !== (manifest.failedFiles?.length > 0 ? 'partial' : 'complete')) {
+  const files: unknown[] = manifest.files;
+  const listed = new Set<string>();
+  if (!('status' in manifest) || manifest.status !== (manifest.failedFiles.length > 0 ? 'partial' : 'complete')) {
     errors.push('Manifest status is inconsistent');
   }
-  if (manifest.expectedAttachmentCount !== (manifest.files?.length ?? 0) + (manifest.failedFiles?.length ?? 0)) {
+  if (!('expectedAttachmentCount' in manifest) || manifest.expectedAttachmentCount !== files.length + manifest.failedFiles.length) {
     errors.push('Manifest attachment count is inconsistent');
   }
-  for (const file of manifest.files ?? []) {
+  for (const file of files) {
+    if (!file || typeof file !== 'object' ||
+        !('path' in file) || typeof file.path !== 'string' ||
+        !('size' in file) || typeof file.size !== 'number' ||
+        !('sha256' in file) || typeof file.sha256 !== 'string') {
+      errors.push('Manifest file record is invalid');
+      continue;
+    }
+    listed.add(file.path);
     const bytes = entries.get(file.path);
     if (!bytes) {
       errors.push(`Included file missing from ZIP: ${file.path}`);
@@ -176,7 +189,6 @@ export async function verifyEvidencePackageZip(zipBuffer: Buffer): Promise<{ val
       errors.push(`Included file hash or size mismatch: ${file.path}`);
     }
   }
-  const listed = new Set((manifest.files ?? []).map((file: { path: string }) => file.path));
   for (const path of entries.keys()) {
     if (path === 'evidence_package_manifest.json') continue;
     if (path.startsWith('attachments/') && !listed.has(path)) errors.push(`Unexpected ZIP attachment: ${path}`);
