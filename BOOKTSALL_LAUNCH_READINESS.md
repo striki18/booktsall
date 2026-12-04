@@ -339,7 +339,7 @@ Before and after in Chrome against localhost with controlled API responses: init
 
 ### Runtime typing: workspace response and error boundaries (2026-12-04)
 
-- Validated the legacy missing-transaction projection before rendering it and narrowed workspace and inbox errors. Source inspection also found that the evidence register API returns canonical register fields, while this legacy panel reads different field names. The panel-to-API contract needs its own fix; Chrome verified request sequencing with fixtures.
+- Validated the legacy missing-transaction projection before rendering it and narrowed workspace and inbox errors. Source inspection also found that the evidence register API returns canonical register fields, while this legacy panel reads different field names. At that checkpoint Chrome verified request sequencing only. See the subsequent missing-documents verification below.
 - 504 tests, TypeScript, production build and diff checks passed. Chrome workspace activity and package-generation request sequencing passed. Full lint reports 9 errors and 15 warnings, including zero React Hooks diagnostics.
 
 ### Runtime typing: TransactionList and package run boundaries (2026-12-04)
@@ -353,4 +353,12 @@ Before and after in Chrome against localhost with controlled API responses: init
 - Full ESLint with zero warnings allowed, TypeScript, production build and Git diff checks exited 0. Full Vitest passed 504 tests across 73 files.
 - Replaced the remaining untyped test mock records without dropping assertions. Cleaned up unused register implementation bindings without changing its caller signatures. Preserved checkbox add/remove behavior and removed unused workspace state.
 - Chrome on the final production build used controlled responses. Verified Firm Inbox error, retry and rotation, Documents and Evidence Review empty views, invalid login recovery and reset submission, workspace deep-link settings and token display, rules refresh, package generation and missing-register request. Transaction and register select-all, individual deselection and clear-all matched the browser baseline. Zero uncaught errors.
-- Browser fixture verification does not close the live integration checklist. The legacy missing-document panel still needs to consume the canonical register shape before it can be marked correct with real rows.
+- Browser fixture verification does not close the live integration checklist. At that checkpoint, the legacy missing-document panel still expected legacy fields. The subsequent missing-documents verification below records the fix and its sandbox limits.
+
+### Legacy missing-documents panel (2026-12-04)
+
+- Reproduced in Chrome at eabe494. Package generation reported one missing transaction and the HTTP 200 register response contained its canonical MISSING row. The panel showed zero selectable results because it expected txnId and hasAttachment instead of qboTxnId and registerState.
+- The panel now maps canonical register fields, validates its realm, and distinguishes loading, failure and empty data. Package generation uses the existing API and links to the panel on success. Collection requests use only currently visible missing IDs.
+- Controlled Chrome verification passed: generation, HTTP 503, loading, Retry, correct signed amount and date, matched and cross-realm exclusion, selection, collection request payload, Refresh and an empty result. No live collection request or package was created.
+- Actual NEW Supabase sandbox register data returned HTTP 200. Chrome rendered and selected 97 distinct missing transactions from 222 persisted sandbox rows, including an input set with 44 matched rows, using the canonical projection. Fresh QuickBooks-backed register retrieval remains blocked because the approved sandbox token metadata returned HTTP 200 and showed an expired token. No OAuth refresh was performed.
+- Full Vitest passed 507 tests in 74 files. TypeScript, production build, zero-warning ESLint and Git diff checks passed.

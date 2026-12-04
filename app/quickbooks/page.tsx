@@ -1,5 +1,6 @@
 "use client";
 
+import { readMissingTransactions, type MissingTransaction } from '@/lib/missing-transactions';
 import { useEffect, useState, useCallback, useRef, useSyncExternalStore } from 'react';
 import { buildQboTransactionUrl } from '@/lib/qbo-links';
 import { countEvidenceRegisterStates, filterAndSortEvidenceRegister, type EvidenceRegisterSort, type EvidenceRegisterState, type EvidenceRegisterViewRow } from '@/lib/evidence-register-view';
@@ -76,29 +77,6 @@ interface PipelineProgress {
 interface TokenInfo {
   realm_id: string;
   expires_at: string;
-}
-
-interface MissingTransaction {
-  txnId: string;
-  hasAttachment: false;
-  txnType?: string | null;
-  docNumber?: string | null;
-  date?: string | null;
-  vendor?: string | null;
-  amount?: string | number | null;
-}
-
-function isMissingTransaction(value: unknown): value is MissingTransaction {
-  if (!value || typeof value !== 'object' ||
-      !('hasAttachment' in value) || value.hasAttachment !== false ||
-      !('txnId' in value) || typeof value.txnId !== 'string' || !value.txnId) {
-    return false;
-  }
-  return (!('txnType' in value) || value.txnType == null || typeof value.txnType === 'string') &&
-    (!('docNumber' in value) || value.docNumber == null || typeof value.docNumber === 'string') &&
-    (!('date' in value) || value.date == null || typeof value.date === 'string') &&
-    (!('vendor' in value) || value.vendor == null || typeof value.vendor === 'string') &&
-    (!('amount' in value) || value.amount == null || typeof value.amount === 'string' || typeof value.amount === 'number');
 }
 
 interface WorkspaceTransaction {
@@ -417,8 +395,26 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
   // Inbox state
-  const [inboxToken, setInboxToken] = useState<string | null>(null);
-  const [selectedTxnIds, setSelectedTxnIds] = useState<string[]>([]);
+  const [inboxLink, setInboxLink] = useState<{ scope: string; token: string } | null>(null);
+  const [missingSelection, setMissingSelection] = useState<{ scope: string; ids: string[] } | null>(null);
+  const [missingRevision, setMissingRevision] = useState(0);
+  const [missingResult, setMissingResult] = useState<{
+    key: string;
+    transactions: MissingTransaction[];
+    error: string | null;
+  } | null>(null);
+  const missingScope = realmId && startDate && endDate && startDate <= endDate
+    ? `${realmId}:${startDate}:${endDate}`
+    : '';
+  const missingKey = missingScope && (activeSection === 'missing' || generationResult?.success)
+    ? `${missingScope}:${missingRevision}`
+    : '';
+  const currentMissingResult = missingResult?.key === missingKey ? missingResult : null;
+  const missingTransactions = currentMissingResult?.transactions ?? [];
+  const inboxToken = inboxLink?.scope === missingScope ? inboxLink.token : null;
+  const selectedTxnIds = missingSelection?.scope === missingScope
+    ? missingSelection.ids.filter(id => missingTransactions.some(transaction => transaction.txnId === id))
+    : [];
   const [creatingRequest, setCreatingRequest] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -889,6 +885,7 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
         throw new Error(result.error?.reason || 'Package generation failed');
       }
 
+      setMissingRevision(current => current + 1);
       setGenerationResult(result);
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : 'Unknown error';
@@ -998,7 +995,7 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
         throw new Error(data.error || 'Failed to create collection request');
       }
 
-      setInboxToken(data.token);
+      setInboxLink({ scope: missingScope, token: data.token });
       setCopiedLink(false);
     } catch (e: unknown) {
       setRequestError(e instanceof Error ? e.message : 'Unable to create the collection request');
@@ -1020,18 +1017,18 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
   // Handle Transaction Selection
   const handleTxnSelect = (txnId: string, checked: boolean) => {
     if (checked) {
-      setSelectedTxnIds(prev => [...prev, txnId]);
+      setMissingSelection({ scope: missingScope, ids: [...new Set([...selectedTxnIds, txnId])] });
     } else {
-      setSelectedTxnIds(prev => prev.filter(id => id !== txnId));
+      setMissingSelection({ scope: missingScope, ids: selectedTxnIds.filter(id => id !== txnId) });
     }
   };
 
   // Handle Select All
   const handleSelectAll = (txnIds: string[], checked: boolean) => {
     if (checked) {
-      setSelectedTxnIds(txnIds);
+      setMissingSelection({ scope: missingScope, ids: txnIds });
     } else {
-      setSelectedTxnIds([]);
+      setMissingSelection(null);
     }
   };
 
@@ -1532,7 +1529,7 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
           </li>
           <li className={styles.contentItem}>
             <span className={styles.contentIcon}><CheckIcon /></span>
-            <span className={styles.contentName}>missing_documents.csv</span>
+            <button type="button" className={styles.btn + ' ' + styles.btnLink} onClick={() => selectWorkspaceSection('missing')}>View missing documents</button>
             <span className={styles.contentCount}>{generationResult.stats.missingCount} records</span>
           </li>
           <li className={styles.contentItem}>
@@ -1718,30 +1715,27 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
     );
   };
 
-  const [missingTransactions, setMissingTransactions] = useState<MissingTransaction[]>([]);
-
-  const missingQueryKey = generationResult?.success && realmId
-    ? `${realmId}:${startDate}:${endDate}`
-    : null;
   useEffect(() => {
-    if (!missingQueryKey) return;
+    if (!missingKey) return;
     const controller = new AbortController();
-    void fetch(`/api/evidence/register?startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`, {
+    const query = new URLSearchParams({ startDate, endDate });
+    void fetch(`/api/evidence/register?${query.toString()}`, {
+      cache: 'no-store',
       signal: controller.signal,
     })
       .then(async (response) => {
-        if (!response.ok) return;
+        if (!response.ok) throw new Error('Unable to load missing documents.');
         const register: unknown = await response.json();
-        if (!Array.isArray(register)) return;
-        const entries: unknown[] = register;
-        const missing = entries.filter(isMissingTransaction);
-        if (!controller.signal.aborted) setMissingTransactions(missing);
+        const transactions = readMissingTransactions(register, realmId);
+        if (!controller.signal.aborted) setMissingResult({ key: missingKey, transactions, error: null });
       })
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) console.error('Failed to fetch missing transactions:', error);
+        if (!controller.signal.aborted) {
+          setMissingResult({ key: missingKey, transactions: [], error: error instanceof Error ? error.message : 'Unable to load missing documents.' });
+        }
       });
     return () => controller.abort();
-  }, [missingQueryKey, startDate, endDate]);
+  }, [missingKey, realmId, startDate, endDate]);
 
   const renderMissing = () => {
 
@@ -1749,9 +1743,17 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
       <div className={styles.card}>
         <h2 className={styles.cardTitle}>{financeMode ? 'Missing documents' : 'What’s still missing'}</h2>
 
-        {generationResult?.success && generationResult.stats && generationResult.stats.missingCount > 0 ? (
+        {!missingKey ? <p>Connect QuickBooks and choose a valid date range to view missing documents.</p> : (
+          <button type="button" className={styles.btn + ' ' + styles.btnSecondary}
+            disabled={!currentMissingResult} onClick={() => setMissingRevision(current => current + 1)}>
+            {currentMissingResult?.error ? 'Retry missing documents' : 'Refresh missing documents'}
+          </button>
+        )}
+        {missingKey && !currentMissingResult ? <p role="status">Loading missing documents…</p> : null}
+        {currentMissingResult?.error ? <p role="alert">{currentMissingResult.error}</p> : null}
+        {missingTransactions.length > 0 ? (
           <>
-            <div className={styles.notice}>
+            {generationResult?.success && generationResult.stats ? <div className={styles.notice}>
               <p>The missing documents report is included in the generated package as <code>missing_documents.csv</code>.</p>
               <p>Total missing: <strong>{generationResult.stats.missingCount}</strong></p>
               <p>Fields included:</p>
@@ -1764,7 +1766,7 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
                 <li><strong>Missing Since</strong> — Date the transaction was created (no attachment)</li>
               </ul>
               <p className={styles.noticeHint}>Download the package to access the full missing documents report.</p>
-            </div>
+            </div> : null}
 
             {/* Collection Request Section */}
             <div className={styles.inboxSection}>
@@ -1887,14 +1889,12 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
               </div>
             </div>
           </>
-        ) : generationResult?.success ? (
+        ) : currentMissingResult && !currentMissingResult.error ? (
           <div className={styles.notice + ' ' + styles.success}>
             <CheckIcon style={{ marginRight: 'var(--space-2)', verticalAlign: 'middle' }} />
             No missing documents found for this period.
           </div>
-        ) : (
-          <p className={styles.notGenerated}>Generate a package to view missing document details.</p>
-        )}
+        ) : null}
       </div>
     );
   };
