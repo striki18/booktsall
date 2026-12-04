@@ -83,23 +83,37 @@ export default function DocumentsPage() {
   const [confirmRotation, setConfirmRotation] = useState(false);
   const rotationPending = useRef(false);
 
-  const loadDocuments = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const response = await fetch("/api/firm/inbox", { cache: "no-store" });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || "Unable to load documents");
-      setDocuments((body.documents ?? []).map(mapDocument));
-      if (!rotationPending.current) setClientLink(body.inbox?.link ?? null);
-      setMessage("");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Unable to load documents");
-    } finally {
-      setIsLoading(false);
-    }
+  const requestDocuments = useCallback((signal?: AbortSignal) => {
+    return fetch("/api/firm/inbox", { cache: "no-store", signal })
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "Unable to load documents");
+        if (signal?.aborted) return;
+        const nextDocuments: StoredDocument[] = (body.documents ?? []).map(mapDocument);
+        const availableIds = new Set(nextDocuments.map((document) => document.id));
+        setDocuments(nextDocuments);
+        setSelectedIds((current) => new Set([...current].filter((id) => availableIds.has(id))));
+        if (!rotationPending.current) setClientLink(body.inbox?.link ?? null);
+        setMessage("");
+      })
+      .catch((error: unknown) => {
+        if (!signal?.aborted) setMessage(error instanceof Error ? error.message : "Unable to load documents");
+      })
+      .finally(() => {
+        if (!signal?.aborted) setIsLoading(false);
+      });
   }, []);
 
-  useEffect(() => { void loadDocuments(); }, [loadDocuments]);
+  const loadDocuments = useCallback(() => {
+    setIsLoading(true);
+    return requestDocuments();
+  }, [requestDocuments]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void requestDocuments(controller.signal);
+    return () => controller.abort();
+  }, [requestDocuments]);
 
   const visibleDocuments = useMemo(() => {
     const normalizedSearch = search.trim().toLowerCase();
@@ -116,11 +130,6 @@ export default function DocumentsPage() {
         return sort === "Status A–Z" ? comparison : -comparison;
       });
   }, [documents, filter, search, sort, statusFilter]);
-
-  useEffect(() => {
-    const availableIds = new Set(documents.map((document) => document.id));
-    setSelectedIds((current) => new Set([...current].filter((id) => availableIds.has(id))));
-  }, [documents]);
 
   async function copyClientLink() {
     if (!clientLink || rotationPending.current) return;
@@ -280,6 +289,7 @@ export default function DocumentsPage() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Unable to delete document");
       setDocuments((current) => current.filter((document) => document.id !== id));
+      setSelectedIds((current) => new Set([...current].filter((selectedId) => selectedId !== id)));
       setMessage("Archived. The evidence file and audit record remain stored in Zevidt.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to delete document");

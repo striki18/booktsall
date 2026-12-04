@@ -43,7 +43,7 @@ Application review checkpoint: codex/hosted-pilot-review at 15001d2. Hosted pilo
 | Worker image | Verify Linux OCR and queue recovery independently | PASS — Linux component CI | Run 46925752083 verified Linux recognition. Run 47065841720 measured individual memory and concurrent rejection/retry. Run 47065940872 verified disposable PostgreSQL lease recovery. Hosted runner recovery remains open. |
 | Migration rollout | Apply only upload migrations 01900 and 02000 to the new development project | PASS — live sandbox | Backup checksum matched the restored archive. Both migrations committed in one verified transaction on the isolated development project. RLS, grants, trigger and the original 86 / 1 / 0 row counts passed. |
 | Vercel secrets and redirects | Configured secrets and verified HTTPS callback URLs | BLOCKED — hosted origin and callbacks | Vercel Production environment is configured with sandbox credentials and stable server keys. Deployment origin, Supabase redirects, Intuit callback and worker origin are unverified. Upload flag remains disabled. |
-| Full lint | Repository lint exits zero | FAIL — local | Login batch: 67 errors and 23 warnings, including 9 React errors and 58 explicit-any errors. |
+| Full lint | Repository lint exits zero | FAIL — local | Documents batch: 65 errors and 23 warnings, including 7 React errors and 58 explicit-any errors. |
 | Hosted acceptance | Browser, API, Storage, OCR and QBO sandbox workflows succeed on the deployed pilot | BLOCKED — no verified deployment | Build and sandbox component results do not establish hosted acceptance. No pilot URL or deployment ID verified. |
 
 ## Linux OCR benchmark — December 2, 2026
@@ -264,3 +264,9 @@ Before and after in Chrome against localhost with controlled API responses: init
 - Chrome before and after, controlled authentication responses: login and reset navigation, invalid recovery query and fragment, one POST /auth/v1/recover, visible success, and reload to login passed with zero uncaught errors. Live recovery email and password changes were not exercised.
 - Local: 501 tests across 73 files, TypeScript, production build and diff checks passed. The focused extraction and logging tests passed 47/47. Full lint remains failing at 67 errors and 23 warnings.
 - Amount acceptance is scoped to the tested labels and formats. The OCR corpus above still records missed signed credit totals. Receipt reference and mixed-party direction remain open.
+
+### Documents load and selection verification (2026-12-04)
+
+- Chrome before and after, with controlled API responses: initial loading, HTTP 503 with visible error and empty view, successful reload, selecting a document, accepting archive confirmation, clearing the archived selection, and empty reload.
+- Both browser runs recorded three inbox GETs and one archive DELETE against fixtures, with zero uncaught browser errors. No live records changed.
+- 501 tests passed in 73 files. Production build, TypeScript and diff checks passed. Full lint reported 65 errors and 23 warnings, down two React errors.
