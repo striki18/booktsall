@@ -118,7 +118,7 @@ BLOCKED — reconciliation pending means this row still needs source and runtime
 | PKG-9 Auto-attach policy | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | SEC-17 Admin backfill route | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | SEC-18 OAuth state compare | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
-| SEC-19 CSRF | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| SEC-19 CSRF | PASS — local production HTTP and Chrome. Cross-origin API writes return 403 before route parsing. Same-origin requests reach the route and origin-less clients retain per-route authorization. Hosted proxy behavior remains unverified. |
 | SEC-20 Signed download links | PASS — route tests and live sandbox Storage \| app/api/download/route.ts and tracked Package download transport gate. Scoped download and stored byte hash passed. Hosted browser acceptance remains open. |
 | SEC-21 No `.env.example` | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | SEC-22 No auth-failure audit log or alerting. | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
@@ -373,3 +373,18 @@ Before and after in Chrome against localhost with controlled API responses: init
 - Fresh live QuickBooks verification remains BLOCKED. The last read-only token metadata check returned HTTP 200 for the expected realm and showed the token expired. No refresh or QuickBooks write was performed.
 
 Verification: 528 tests across 74 files passed. TypeScript, production build, ESLint with zero warnings allowed, and Git diff checks exited 0. Controlled Chrome passed statement review display and the package-to-missing-documents path including HTTP 503, retry, signed amount display, selection and empty refresh. Browser requests used fixtures. The regression suite exercised actual extraction and matching locally.
+
+### Security and cached extraction verification (2026-12-05)
+
+| Check | Verification |
+| --- | --- |
+| Historical cached single-party extraction | Local reproduction returned MATCHED on four agreeing fields when cached party direction was unknown. Cached fields now yield a review candidate, with no automatic transaction selection. Fresh supplier matching, register conflicts, persisted reviews and attachment workflow fixtures passed. Existing decisions were not rewritten. |
+| Company isolation and forged realm IDs | Local route tests passed for rejecting foreign realms and cross-company IDs, including document, evidence and package requests. NEW Supabase membership inventory returned HTTP 200 with one membership and one distinct realm. Authenticated live two-company acceptance remains blocked on a second authorized test company and sessions. |
+| Anonymous reads | NEW sandbox returned HTTP 401 / PostgreSQL 42501 on inbox documents, company inboxes, evidence items, evidence register, generated packages, review decisions, QuickBooks tokens and QBO memberships using the sandbox anonymous credential. |
+| Public inbox capability | Local token verification, invalid-token and public-upload tests passed. LIVE public-link behavior on the current checkout was not verified. A tool approval rule rejected starting the local process with the isolated sandbox runtime configuration. |
+| Signed document and ZIP downloads and package authorization | Local owned/foreign path and signer tests passed. NEW sandbox evidence bucket was private (HTTP 200, public=false). A scoped object HEAD returned 400 anonymously and 200 with authorized server access. Authenticated live signed download creation through the application remains unverified for this checkpoint. |
+| Legacy storage formats | NEW sandbox has one target QuickBooks row and one inbox row. Neither OAuth field matches the encrypted version prefix, and no inbox row matches the versioned verifier format. Encryption and hashed-link behavior pass locally. Live migration/rotation remains open and requires preserving OAuth continuity and reissuing the inbox link where necessary. No secret values were retrieved or printed by these format checks. |
+| CSRF | Baseline cross-origin HTTP POST reached the parser and returned 400. Fixed production server and Chrome returned 403 for cross-origin POST, while a malformed same-origin POST reached the parser and returned 400. Tests also cover opaque origins, sibling-site metadata, origin-less server clients and the GET-based OAuth callback. |
+| Fresh QuickBooks | Expected sandbox token expiry check was HTTP 200 with expiry not in the future. Fresh QuickBooks and attachment verification remain blocked. No refresh or QuickBooks write was performed. |
+
+Full Vitest passed 540 tests in 75 files. TypeScript, production build, zero-warning ESLint and Git diff checks passed. All external operations for this checkpoint were read-only and targeted only the NEW project.
