@@ -40,32 +40,39 @@ export default function FirmInboxPage() {
   const [expandedRequestId, setExpandedRequestId] = useState<string | null>(null);
   const [rotatingInbox, setRotatingInbox] = useState(false);
 
-  const fetchData = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const response = await fetch('/api/firm/inbox');
-      if (!response.ok) {
+  function loadInbox(signal?: AbortSignal) {
+    return fetch('/api/firm/inbox', { signal })
+      .then(async response => {
         const result = await response.json();
-        throw new Error(result.error || 'Failed to load company inbox');
-      }
-      const result = await response.json();
-      const inboxData = result.inbox ? [result.inbox] : [];
-      const requestData = result.requests || [];
-      const documentData = result.documents || [];
-      setInboxes(inboxData);
-      setRequests(requestData.map((request: CollectionRequest) => ({
-        ...request,
-        inbox_documents: documentData.filter((document: InboxDocument) => document.realm_id === request.realm_id),
-      })));
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      setLoading(false);
-    }
-  };
+        if (!response.ok) throw new Error(result.error || 'Failed to load company inbox');
+        if (signal?.aborted) return;
+        const inboxData = result.inbox ? [result.inbox] : [];
+        const requestData = result.requests || [];
+        const documentData = result.documents || [];
+        setInboxes(inboxData);
+        setRequests(requestData.map((request: CollectionRequest) => ({
+          ...request,
+          inbox_documents: documentData.filter((document: InboxDocument) => document.realm_id === request.realm_id),
+        })));
+      })
+      .catch((error: unknown) => {
+        if (!signal?.aborted) setError(error instanceof Error ? error.message : 'Failed to load company inbox');
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoading(false);
+      });
+  }
+
+  function fetchData() {
+    setLoading(true);
+    setError(null);
+    return loadInbox();
+  }
+
   useEffect(() => {
-    fetchData();
+    const request = new AbortController();
+    void loadInbox(request.signal);
+    return () => request.abort();
   }, []);
 
   const handleRotateInboxToken = async () => {
