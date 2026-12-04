@@ -1029,60 +1029,6 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
     return `${minutes}m ${remainingSeconds}s`;
   };
 
-  // Token health state
-  const [tokenHealth, setTokenHealth] = useState<'healthy' | 'expiring' | 'expired' | 'refresh_failed' | 'unknown'>('unknown');
-  const [tokenRefreshError, setTokenRefreshError] = useState<string | null>(null);
-
-  // Check token health and update state
-  const checkTokenHealth = useCallback(() => {
-    if (!tokenInfo) {
-      setTokenHealth('unknown');
-      return;
-    }
-    const expiresAt = new Date(tokenInfo.expires_at).getTime();
-    const now = Date.now();
-    const minutesUntilExpiry = (expiresAt - now) / (1000 * 60);
-
-    if (minutesUntilExpiry <= 0) {
-      setTokenHealth('expired');
-    } else if (minutesUntilExpiry < 10) {
-      setTokenHealth('expiring');
-    } else if (minutesUntilExpiry <= 60) {
-      setTokenHealth('healthy');
-    } else {
-      setTokenHealth('healthy');
-    }
-  }, [tokenInfo]);
-
-  // Check token health when tokenInfo changes
-  useEffect(() => {
-    checkTokenHealth();
-  }, [tokenInfo, checkTokenHealth]);
-
-  // Handle Reconnect QuickBooks - triggers full OAuth flow
-  const handleReconnect = () => {
-    setTokenRefreshError(null);
-    window.location.href = '/api/auth/intuit';
-  };
-
-  // Handle Refresh Token - attempts to refresh the token via API
-  const handleRefreshToken = async () => {
-    setTokenRefreshError(null);
-    try {
-      // Call the company info endpoint which will trigger token refresh via getAccessToken()
-      const res = await fetch('/api/quickbooks/companyInfo');
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || 'Failed to refresh token');
-      }
-      await fetchConnectionStatus();
-      await fetchTokenInfo();
-    } catch (e: any) {
-      setTokenHealth('refresh_failed');
-      setTokenRefreshError(e.message);
-    }
-  };
-
   // Get connection health text
   const getConnectionHealth = useCallback(() => {
     if (!tokenInfo) return 'Unknown';
