@@ -100,5 +100,5 @@ const summarize = group => ({
 const categories = [...new Set(rows.map(r => r.category))];
 const result = { mode, psm: psm ?? null, summary: summarize(rows), categories: Object.fromEntries(categories.map(c => [c, summarize(rows.filter(r => r.category === c))])), rows };
 await writeFile(destination, JSON.stringify(result, null, 2));
-console.log(JSON.stringify(result.summary));
+console.log(JSON.stringify({ summary: result.summary, categories: result.categories }));
 if (result.summary.unsafeAutoEligible > 0) process.exitCode = 1;

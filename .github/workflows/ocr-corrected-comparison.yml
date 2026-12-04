@@ -11,6 +11,10 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
         engine: [tesseract, rapid, full]
+        exclude:
+          # The baseline proved the pinned PaddlePaddle wheel is unavailable for ARM64.
+          - runner: ubuntu-24.04-arm
+            engine: full
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 80
     env:
@@ -26,6 +30,7 @@ jobs:
         with:
           node-version: '24'
       - name: Build benchmark image
+        id: image
         run: |
           uname -m
           if [ "$ENGINE" = full ]; then
@@ -35,6 +40,7 @@ jobs:
           fi
           docker image inspect booktsall-ocr:ci --format 'architecture={{.Architecture}} imageBytes={{.Size}}'
       - name: Generate independent fixture sets
+        id: fixtures
         run: |
           python3 -m venv "$RUNNER_TEMP/fixtures"
           "$RUNNER_TEMP/fixtures/bin/pip" install pillow==13.0.0
@@ -55,15 +61,19 @@ jobs:
               booktsall-ocr:ci sh -c 'node scripts/ocr/tesseract-feasibility.mjs /bench/data "$1" "/bench/results/$2.json"; code=$?; cat /sys/fs/cgroup/memory.peak /sys/fs/cgroup/cpu.stat > "/bench/results/$2-resources.txt"; exit "$code"' sh "$ENGINE" "$set" || failed=1
             docker inspect ocr-"$set" --format 'oomKilled={{.State.OOMKilled}} exit={{.State.ExitCode}}'
             docker rm ocr-"$set"
+            if [ -f "$RUNNER_TEMP/results/$set-resources.txt" ]; then
+              printf '%s resource counters\n' "$set"
+              cat "$RUNNER_TEMP/results/$set-resources.txt"
+            fi
           done
           exit "$failed"
       - name: Build Next application
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.image.outcome == 'success' && steps.fixtures.outcome == 'success' }}
         run: |
           npm ci
           npm run build
       - name: Test concurrent application, OCR and ZIP
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.image.outcome == 'success' && steps.fixtures.outcome == 'success' }}
         run: python3 scripts/ocr/combined-comparison.py "$ENGINE" "$RUNNER_TEMP/fixtures/original" "$RUNNER_TEMP/results"
       - uses: actions/upload-artifact@v4
         if: always()
