@@ -16,7 +16,7 @@ COPY package.json ./
 COPY lib/ ./lib/
 RUN useradd --system --create-home --home-dir /home/booktsall booktsall
 USER booktsall
-ENV NODE_ENV=production ZEVIDT_OCR_BIND_HOST=0.0.0.0 ZEVIDT_OCR_PYTHON=python3 PORT=8788
+ENV ZEVIDT_OCR_ORDER=PaddleOCR,docTR,Tesseract NODE_ENV=production ZEVIDT_OCR_BIND_HOST=0.0.0.0 ZEVIDT_OCR_PYTHON=python3 PORT=8788
 ENV HF_HOME=/home/booktsall/models/hf PADDLE_PDX_CACHE_HOME=/home/booktsall/models/paddle TORCH_HOME=/home/booktsall/models/torch DOCTR_CACHE_DIR=/home/booktsall/models/doctr
 ENV ZEVIDT_OCR_PADDLE_ENABLE_MKLDNN=false
 RUN ZEVIDT_OCR_ALLOW_MODEL_DOWNLOAD=true python -c "from pathlib import Path; from PIL import Image,ImageDraw,ImageFont; from scripts.ocr.zevidt_ocr_worker import run_paddle,run_doctr; p=Path('/tmp/ocr-check.png'); im=Image.new('RGB',(900,250),'white'); ImageDraw.Draw(im).text((30,50),'BOOKTSALL OCR CHECK 12345',fill='black',font=ImageFont.load_default(size=44)); im.save(p); assert '12345' in ' '.join(run_paddle(p)), 'PaddleOCR failed synthetic startup check'; assert '12345' in ' '.join(run_doctr(p)), 'docTR failed synthetic startup check'; p.unlink()"

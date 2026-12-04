@@ -61,6 +61,8 @@ jobs:
           docker run --rm --network none --memory 2g --memory-swap 2g --cpus 2 booktsall-rapid sh -eu -c '
             "$ZEVIDT_OCR_PYTHON" -c "from PIL import Image, ImageDraw, ImageFont; im=Image.new((\"RGB\"),(900,220),\"white\"); ImageDraw.Draw(im).text((24,40),\"TEST RECEIPT 12345\",fill=\"black\",font=ImageFont.load_default(size=44)); im.save(\"/tmp/receipt.png\"); im.save(\"/tmp/receipt.pdf\"); im.save(\"/tmp/oversized.pdf\",save_all=True,append_images=[im]*12)"
             export ZEVIDT_OCR_SERVICE_KEY=$(od -An -N32 -tx1 /dev/urandom | tr -d " \n")
+            for boot in initial restarted; do
+            echo "Worker smoke: $boot"
             node scripts/ocr/hosted-worker.mjs &
             worker=$!
             trap "kill $worker" EXIT
@@ -74,6 +76,15 @@ jobs:
               }
               const health = await (await fetch(origin+\"/healthz\")).json();
               assert.deepEqual(health.engines,[\"RapidOCR\"]);
+              const {createLocalOcrEngines} = await import(\"./lib/local-ocr-engines.ts\");
+              delete process.env.ZEVIDT_OCR_ORDER;
+              const engines = createLocalOcrEngines({env:{
+                NODE_ENV:\"test\", ZEVIDT_OCR_SERVICE_URL:origin,
+                ZEVIDT_OCR_SERVICE_KEY:process.env.ZEVIDT_OCR_SERVICE_KEY
+              }});
+              assert.deepEqual(engines.map(engine=>engine.name),[\"RapidOCR\"]);
+              const image = await readFile(\"/tmp/receipt.png\");
+              assert.match(await engines[0].recognize({buffer:image,contentType:\"image/png\"}),/12345/);
               const auth = \"Bearer \"+process.env.ZEVIDT_OCR_SERVICE_KEY;
               for (const [file,type,status] of [[\"receipt.png\",\"image/png\",200],[\"receipt.pdf\",\"application/pdf\",200],[\"oversized.pdf\",\"application/pdf\",422]]) {
                 const body=await readFile(\"/tmp/\"+file);
@@ -82,4 +93,8 @@ jobs:
                 if (status===200) assert.match((await response.json()).text,/12345/);
               }
             "
+            kill "$worker"
+            wait "$worker" || true
+            trap - EXIT
+            done
           '

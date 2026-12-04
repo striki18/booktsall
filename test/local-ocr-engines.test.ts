@@ -17,8 +17,8 @@ async function createTempRoot(): Promise<string> {
 }
 
 describe('local OCR engine adapters', () => {
-  it('uses PaddleOCR, docTR, then Tesseract by default', () => {
-    expect(createLocalOcrEngines().map((engine) => engine.name)).toEqual(['PaddleOCR', 'docTR', 'Tesseract']);
+  it('uses RapidOCR alone when no OCR order is configured', () => {
+    expect(createLocalOcrEngines({ env: { ZEVIDT_OCR_ORDER: undefined } }).map((engine) => engine.name)).toEqual(['RapidOCR']);
   });
 
   it('accepts an explicit fallback order and rejects unknown or repeated engines', () => {
@@ -105,7 +105,7 @@ describe('local OCR engine adapters', () => {
 
 describe('OCR service transport', () => {
   it('keeps the configured fallback order and sends bytes only to the authenticated HTTPS worker', async () => {
-    const env = { ZEVIDT_OCR_SERVICE_URL: 'https://worker.example.test', ZEVIDT_OCR_SERVICE_KEY: '12'.repeat(32) };
+    const env = { ZEVIDT_OCR_ORDER: 'PaddleOCR,docTR,Tesseract', ZEVIDT_OCR_SERVICE_URL: 'https://worker.example.test', ZEVIDT_OCR_SERVICE_KEY: '12'.repeat(32) };
     const previousFetch = globalThis.fetch;
     const send = vi.fn().mockResolvedValue(new Response(JSON.stringify({ text: 'scanned invoice' }), { status: 200 }));
     globalThis.fetch = send;

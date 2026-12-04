@@ -6,11 +6,11 @@ import { promisify } from 'node:util';
 import type { OcrEngine } from './document-extraction';
 
 const execFile = promisify(execFileCallback);
-const DEFAULT_ORDER = ['PaddleOCR', 'docTR', 'Tesseract'] as const;
+const SUPPORTED_ENGINES = ['RapidOCR', 'PaddleOCR', 'docTR', 'Tesseract'] as const;
 const PROCESS_TIMEOUT_MS = 120_000;
 const PROCESS_MAX_BUFFER = 20 * 1024 * 1024;
 
-type LocalOcrName = (typeof DEFAULT_ORDER)[number] | 'RapidOCR';
+type LocalOcrName = (typeof SUPPORTED_ENGINES)[number];
 type ProcessRunner = (file: string, args: string[]) => Promise<string>;
 
 interface LocalOcrOptions {
@@ -149,10 +149,10 @@ function createEngine(name: LocalOcrName, options: LocalOcrOptions): OcrEngine {
 export function createLocalOcrEngines(options: LocalOcrOptions = {}): OcrEngine[] {
   const configuredOrder = options.env?.ZEVIDT_OCR_ORDER ?? process.env.ZEVIDT_OCR_ORDER;
   const requested = configuredOrder === undefined
-    ? [...DEFAULT_ORDER]
+    ? ['RapidOCR']
     : configuredOrder.split(',').map((name) => name.trim()).filter(Boolean);
 
-  const allowed = new Set<string>([...DEFAULT_ORDER, 'RapidOCR']);
+  const allowed = new Set<string>(SUPPORTED_ENGINES);
   if (requested.length === 0 || requested.some((name) => !allowed.has(name))) {
     throw new Error('ZEVIDT_OCR_ORDER must list a supported OCR engine');
   }
