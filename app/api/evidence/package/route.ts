@@ -13,8 +13,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
   }
 
-  const engagementId = payload && typeof payload === 'object' && !Array.isArray(payload)
-    ? (payload as Record<string, unknown>).engagementId
+  const engagementId = payload && typeof payload === 'object' && 'engagementId' in payload
+    ? payload.engagementId
     : null;
   if (typeof engagementId !== 'string' || !engagementId) {
     return NextResponse.json({ error: 'engagementId is required' }, { status: 400 });
@@ -44,12 +44,18 @@ export async function POST(request: NextRequest) {
   if (requestError) return NextResponse.json({ error: 'Database error' }, { status: 500 });
 
   const requestMap: Record<string, string> = {};
-  (requests ?? []).forEach((row: any) => {
-    requestMap[row.id] = row.audit_evidence_plan?.audit_evidence_catalog?.evidence_name || `Request-${row.id}`;
-  });
+  const requestRows: Array<{ id: string; audit_evidence_plan: unknown }> = requests ?? [];
+  for (const row of requestRows) {
+    const plan = row.audit_evidence_plan;
+    const catalog = plan && typeof plan === 'object' && 'audit_evidence_catalog' in plan
+      ? plan.audit_evidence_catalog : null;
+    const name = catalog && typeof catalog === 'object' && 'evidence_name' in catalog
+      ? catalog.evidence_name : null;
+    requestMap[row.id] = typeof name === 'string' && name ? name : `Request-${row.id}`;
+  }
 
   const requestIds = Object.keys(requestMap);
-  let documents: any[] = [];
+  let documents: Array<{ id: string; evidence_request_id: string; filename: string; storage_path: string }> = [];
   if (requestIds.length > 0) {
     const { data, error } = await context.supabase
       .from('evidence_documents')
@@ -61,7 +67,7 @@ export async function POST(request: NextRequest) {
   }
 
   const filename = `EvidencePackage_${engagementId}.zip`;
-  let packageRun: any;
+  let packageRun: { id: string; package_version: number; previous_package_id: string | null };
   try {
     packageRun = await createPackageRun({
       database: context.supabase,

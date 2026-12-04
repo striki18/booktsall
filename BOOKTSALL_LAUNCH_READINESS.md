@@ -313,3 +313,8 @@ Before and after in Chrome against localhost with controlled API responses: init
 - Evidence request bodies now narrow unknown inputs before validation, and the update route retains the type of its authenticated ownership context. Focused upload and ownership tests, route lint, TypeScript and diff checks passed.
 - ZIP verification rejects malformed manifest objects and file entries without throwing. Seventeen focused package tests passed, including the malformed entry regression and existing hash mismatch checks. File lint, TypeScript and diff checks passed.
 - TransactionList typing exposed a nullable transaction-ID mismatch between the normalized report and register and matching contracts. The attempted change was removed pending a behavior-preserving boundary design.
+
+### Runtime typing: package routes (2026-12-04)
+
+- Typed the package snapshot and history projections. The routes retain the same ownership gates, response fields, sort order and package write sequence.
+- Fifteen focused lifecycle, read-authorization and ZIP API tests passed. File lint, TypeScript and diff checks passed.

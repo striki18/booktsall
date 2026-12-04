@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { requireAuthContext } from '@/lib/auth';
 
+type HistoryRow = { created_at: string; [field: string]: unknown };
+
 /** Return canonical package runs and retain unlinked historical package records. */
 export async function GET() {
   try {
@@ -12,7 +14,7 @@ export async function GET() {
     if (engagementError) throw engagementError;
 
     const engagementIds = (engagements ?? []).map((engagement: { id: string }) => engagement.id);
-    let historicalPackages: any[] = [];
+    let historicalPackages: HistoryRow[] = [];
     if (engagementIds.length > 0) {
       const { data, error } = await supabase
         .from('evidence_packages')
@@ -21,7 +23,8 @@ export async function GET() {
         .is('generated_package_id', null)
         .order('created_at', { ascending: false });
       if (error) throw error;
-      historicalPackages = (data ?? []).map((row: any) => ({ ...row, source_type: 'legacy_engagement' }));
+      const legacyRows: HistoryRow[] = data ?? [];
+      historicalPackages = legacyRows.map((row) => ({ ...row, source_type: 'legacy_engagement' }));
     }
 
     const { data: packageRuns, error: packageError } = await supabase
@@ -31,8 +34,9 @@ export async function GET() {
       .order('created_at', { ascending: false });
     if (packageError) throw packageError;
 
-    const history = [...historicalPackages, ...(packageRuns ?? [])]
-      .sort((left: any, right: any) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime());
+    const currentPackages: HistoryRow[] = packageRuns ?? [];
+    const history = [...historicalPackages, ...currentPackages]
+      .sort((left, right) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime());
     return NextResponse.json(history);
   } catch (error) {
     const status = error instanceof Error && error.message === 'UNAUTHORIZED' ? 401 : error instanceof Error && (error.message === 'NO_REALM_ID' || error.message === 'FORBIDDEN') ? 403 : 500;
