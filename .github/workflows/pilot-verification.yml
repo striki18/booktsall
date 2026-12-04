@@ -98,3 +98,67 @@ jobs:
             trap - EXIT
             done
           '
+  postgres-restart:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restart PostgreSQL and reclaim an abandoned synthetic job
+        run: |
+          docker run -d --network none --name ocr-queue -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17
+          ready() {
+            for attempt in $(seq 1 40); do
+              if docker exec ocr-queue pg_isready -h 127.0.0.1 -U postgres >/dev/null; then return 0; fi
+              sleep 1
+            done
+            return 1
+          }
+          sql() { docker exec -i ocr-queue psql -X -v ON_ERROR_STOP=1 -U postgres "$@"; }
+          ready
+          sql <<'SQL'
+          CREATE ROLE anon;
+          CREATE ROLE authenticated;
+          CREATE ROLE service_role;
+          CREATE TABLE inbox_documents(id uuid NOT NULL,realm_id text NOT NULL,storage_path text NOT NULL,processing_status text,processing_error text,UNIQUE(realm_id,id));
+          CREATE TABLE evidence_documents(storage_path text);
+          CREATE TABLE collection_requests(id uuid PRIMARY KEY,realm_id text NOT NULL,created_at timestamptz DEFAULT now());
+          SQL
+          sql < supabase/migrations/20261114001900_track_direct_evidence_uploads.sql
+          sql < supabase/migrations/20261114002000_queue_direct_inbox_processing.sql
+          sql <<'SQL'
+          INSERT INTO collection_requests(id,realm_id) VALUES('00000000-0000-4000-8000-000000000001','fixture');
+          CREATE TABLE ci_first_lease(lease_id uuid NOT NULL);
+          DO $$
+          BEGIN
+            IF NOT reserve_direct_evidence_upload('00000000-0000-4000-8000-000000000002','fixture','inbox/fixture/00000000-0000-4000-8000-000000000002/document.pdf') THEN
+              RAISE EXCEPTION 'Reservation refused';
+            END IF;
+            INSERT INTO inbox_documents(id,realm_id,storage_path) VALUES('00000000-0000-4000-8000-000000000002','fixture','inbox/fixture/00000000-0000-4000-8000-000000000002/document.pdf');
+            INSERT INTO ci_first_lease SELECT lease_id FROM claim_direct_inbox_processing_job('fixture');
+            IF (SELECT count(*) FROM ci_first_lease) <> 1 THEN RAISE EXCEPTION 'Initial claim failed'; END IF;
+          END $$;
+          SQL
+          docker restart ocr-queue
+          ready
+          sql <<'SQL'
+          DO $$
+          DECLARE old_lease uuid; new_lease uuid; tries integer;
+          BEGIN
+            SELECT lease_id INTO STRICT old_lease FROM ci_first_lease;
+            IF EXISTS(SELECT 1 FROM claim_direct_inbox_processing_job('fixture')) THEN RAISE EXCEPTION 'Live claim was lost on restart'; END IF;
+            UPDATE direct_inbox_processing_jobs SET lease_until=now()-interval '1 second' WHERE lease_id=old_lease;
+            IF EXISTS(SELECT 1 FROM claim_direct_inbox_processing_job('other')) THEN RAISE EXCEPTION 'Cross-company claim'; END IF;
+            SELECT lease_id,attempts INTO STRICT new_lease,tries FROM claim_direct_inbox_processing_job('fixture');
+            IF new_lease=old_lease OR tries<>2 OR finish_direct_inbox_processing_job(old_lease,true) THEN RAISE EXCEPTION 'Unsafe lease recovery'; END IF;
+            IF NOT finish_direct_inbox_processing_job(new_lease,false) THEN RAISE EXCEPTION 'Failed attempt was not recorded'; END IF;
+            IF EXISTS(SELECT 1 FROM claim_direct_inbox_processing_job('fixture')) THEN RAISE EXCEPTION 'Retry backoff was bypassed'; END IF;
+            UPDATE direct_inbox_processing_jobs SET next_attempt_at=now()-interval '1 second' WHERE realm_id='fixture';
+            SELECT lease_id,attempts INTO STRICT new_lease,tries FROM claim_direct_inbox_processing_job('fixture');
+            IF tries<>3 OR NOT finish_direct_inbox_processing_job(new_lease,true) THEN RAISE EXCEPTION 'Retry failed to finish'; END IF;
+            IF finish_direct_inbox_processing_job(new_lease,true) OR EXISTS(SELECT 1 FROM claim_direct_inbox_processing_job('fixture')) THEN RAISE EXCEPTION 'Completed delivery was processed twice'; END IF;
+            IF (SELECT processing_status FROM inbox_documents WHERE realm_id='fixture') <> 'processed' THEN RAISE EXCEPTION 'Document not processed'; END IF;
+          END $$;
+          SQL
+          echo 'PASS committed lease survived PostgreSQL restart, only the new lease could finish'
