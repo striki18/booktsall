@@ -43,7 +43,7 @@ Application review checkpoint: codex/hosted-pilot-review at 15001d2. Hosted pilo
 | Worker image | Verify Linux OCR and queue recovery independently | PASS — Linux component CI | Run 46925752083 verified Linux recognition. Run 47065841720 measured individual memory and concurrent rejection/retry. Run 47065940872 verified disposable PostgreSQL lease recovery. Hosted runner recovery remains open. |
 | Migration rollout | Apply only upload migrations 01900 and 02000 to the new development project | PASS — live sandbox | Backup checksum matched the restored archive. Both migrations committed in one verified transaction on the isolated development project. RLS, grants, trigger and the original 86 / 1 / 0 row counts passed. |
 | Vercel secrets and redirects | Configured secrets and verified HTTPS callback URLs | BLOCKED — hosted origin and callbacks | Vercel Production environment is configured with sandbox credentials and stable server keys. Deployment origin, Supabase redirects, Intuit callback and worker origin are unverified. Upload flag remains disabled. |
-| Full lint | Repository lint exits zero | FAIL — local | Evidence requirements batch: five React errors and two effect-dependency warnings in focused workspace lint. Full lint last run at the Documents checkpoint. |
+| Full lint | Repository lint exits zero | FAIL — local | Workspace route defaults batch: three React errors and two effect-dependency warnings in focused workspace lint. Full lint last run at the Documents checkpoint. |
 | Hosted acceptance | Browser, API, Storage, OCR and QBO sandbox workflows succeed on the deployed pilot | BLOCKED — no verified deployment | Build and sandbox component results do not establish hosted acceptance. No pilot URL or deployment ID verified. |
 
 ## Linux OCR benchmark — December 2, 2026
@@ -280,3 +280,9 @@ Before and after in Chrome against localhost with controlled API responses: init
 
 - Chrome before and after: loading state, empty rules, manual refresh HTTP 503, visible error, retry and error clearing. Each run made three controlled rules requests and had zero uncaught errors.
 - Eleven focused tests, TypeScript, production build and diff checks passed. Focused lint removed the rules effect error.
+
+### Workspace deep links (2026-12-04)
+
+- Chrome before and after, with controlled API responses: requirements and integration settings opened from their query parameters, closing settings kept requirements open, reloading reopened the requested settings, and an unknown section fell back to the workspace home.
+- Across three page loads, each run recorded six token-status requests and three company-info requests with no uncaught browser errors. This batch did not change the connection requests.
+- 501 tests across 73 files, TypeScript, production build and diff checks passed. Focused ESLint removed the two route-default effect errors.

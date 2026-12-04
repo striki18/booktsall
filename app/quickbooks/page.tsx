@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef, useSyncExternalStore } from 'react';
 import { buildQboTransactionUrl } from '@/lib/qbo-links';
 import { countEvidenceRegisterStates, filterAndSortEvidenceRegister, type EvidenceRegisterSort, type EvidenceRegisterState, type EvidenceRegisterViewRow } from '@/lib/evidence-register-view';
 import { WorkspaceHeader, useWordingMode } from './icons';
@@ -330,8 +330,29 @@ function AlertIcon({ className, style, 'aria-hidden': ariaHidden, 'aria-label': 
   );
 }
 
+function subscribeToInitialLocation() {
+  // The URL supplies defaults only. Workspace interactions own subsequent state.
+  return () => {};
+}
+
+function readWorkspaceSearch() {
+  return window.location.search;
+}
+
+function readServerWorkspaceSearch() {
+  return '';
+}
+
 export default function QuickbooksPage() {
-  const [activeSection, setActiveSection] = useState<NavSection>('overview');
+  const search = useSyncExternalStore(subscribeToInitialLocation, readWorkspaceSearch, readServerWorkspaceSearch);
+  const parameters = new URLSearchParams(search);
+  const initialSection = NAV_ITEMS.find((item) => item.id === parameters.get('section'))?.id ?? 'overview';
+  return <QuickbooksWorkspace initialSection={initialSection} initiallyShowSettings={parameters.get('settings') === 'integrations'} />;
+}
+
+function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initialSection: NavSection; initiallyShowSettings: boolean }) {
+  const [sectionOverride, setActiveSection] = useState<NavSection | null>(null);
+  const activeSection = sectionOverride ?? initialSection;
   const { wording } = useWordingMode();
   const financeMode = wording === 'finance';
 
@@ -390,7 +411,8 @@ export default function QuickbooksPage() {
   const [copiedLink, setCopiedLink] = useState(false);
 
   // Settings modal
-  const [showSettings, setShowSettings] = useState(false);
+  const [settingsOverride, setShowSettings] = useState<boolean | null>(null);
+  const showSettings = settingsOverride ?? initiallyShowSettings;
   const initialRegisterRealm = useRef<string | null>(null);
   const [evidenceRows, setEvidenceRows] = useState<EvidenceRegisterViewRow[]>([]);
   const [evidenceLoading, setEvidenceLoading] = useState(false);
@@ -657,17 +679,6 @@ export default function QuickbooksPage() {
     });
     return () => window.cancelAnimationFrame(frame);
   }, [activeSection, connectionStatus, realmId, registerStartDate, registerEndDate, evidenceLoading, loadEvidenceRegister]);
-
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('settings') === 'integrations') setShowSettings(true);
-  }, []);
-
-  useEffect(() => {
-    const section = new URLSearchParams(window.location.search).get('section');
-    if (section && NAV_ITEMS.some((item) => item.id === section)) {
-      setActiveSection(section as NavSection);
-    }
-  }, []);
 
   // Fetch connection status and company info
   const fetchConnectionStatus = useCallback(async () => {
