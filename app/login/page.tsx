@@ -18,13 +18,16 @@ export default function LoginPage() {
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
     const fragment = new URLSearchParams(window.location.hash.slice(1));
-    if (query.has('error') || query.has('error_code') || fragment.has('error') || fragment.has('error_code')) {
-      setMode('request');
-      setError('This recovery link is invalid or expired. Request a new link below.');
-      window.history.replaceState(null, '', window.location.pathname);
-    }
+    let invalidRecoveryLink = query.has('error') || query.has('error_code') || fragment.has('error') || fragment.has('error_code');
     const { data } = supabaseBrowser.auth.onAuthStateChange((event) => {
+      if (event === 'INITIAL_SESSION' && invalidRecoveryLink) {
+        invalidRecoveryLink = false;
+        window.history.replaceState(null, '', window.location.pathname);
+        setMode('request');
+        setError('This recovery link is invalid or expired. Request a new link below.');
+      }
       if (event === 'PASSWORD_RECOVERY') {
+        invalidRecoveryLink = false;
         setMode('update');
         setError(null);
         setNotice(null);

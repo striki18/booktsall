@@ -43,7 +43,7 @@ Application review checkpoint: codex/hosted-pilot-review at 15001d2. Hosted pilo
 | Worker image | Verify Linux OCR and queue recovery independently | PASS — Linux component CI | Run 46925752083 verified Linux recognition. Run 47065841720 measured individual memory and concurrent rejection/retry. Run 47065940872 verified disposable PostgreSQL lease recovery. Hosted runner recovery remains open. |
 | Migration rollout | Apply only upload migrations 01900 and 02000 to the new development project | PASS — live sandbox | Backup checksum matched the restored archive. Both migrations committed in one verified transaction on the isolated development project. RLS, grants, trigger and the original 86 / 1 / 0 row counts passed. |
 | Vercel secrets and redirects | Configured secrets and verified HTTPS callback URLs | BLOCKED — hosted origin and callbacks | Vercel Production environment is configured with sandbox credentials and stable server keys. Deployment origin, Supabase redirects, Intuit callback and worker origin are unverified. Upload flag remains disabled. |
-| Full lint | Repository lint exits zero | FAIL — local | Evidence review batch: 68 errors and 23 warnings, including 10 React errors and 58 explicit-any errors. |
+| Full lint | Repository lint exits zero | FAIL — local | Login batch: 67 errors and 23 warnings, including 9 React errors and 58 explicit-any errors. |
 | Hosted acceptance | Browser, API, Storage, OCR and QBO sandbox workflows succeed on the deployed pilot | BLOCKED — no verified deployment | Build and sandbox component results do not establish hosted acceptance. No pilot URL or deployment ID verified. |
 
 ## Linux OCR benchmark — December 2, 2026
@@ -89,20 +89,20 @@ BLOCKED — reconciliation pending means this row still needs source and runtime
 | MATCH-2 No extracted amount still auto-matches | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | MATCH-3 Substring invoice numbers earn points | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | MATCH-4 Auto-match threshold is 90, your design says 99 | PASS — local rule verification \| lib/document-extraction.ts, score and matchDocumentToTransactions. All four mandatory signals total 100. 90 is also used to detect competing candidates. Approved product requirements do not specify 99. |
-| MATCH-5 Receipts with no invoice number can never auto-match | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| MATCH-5 Receipts with no invoice number can never auto-match | OPEN — source inspection. Generic Reference labels are recognized, but receipt-specific number labels are missing from the explicit reference patterns. Receipt matching with a genuine reference needs dedicated regression coverage. |
 | MATCH-6 Vendor comparison too literal | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | MATCH-7 No per-vendor alias memory | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
-| EXT-1 Total without a colon is found only if it is the last text | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
-| EXT-2 `Balance 0.00` becomes the total | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
-| EXT-3 European format `1.234,56` fails | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
-| EXT-4 Vendor picked wrongly | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| EXT-1 Total without a colon is found only if it is the last text | PASS — local fixture. Total 108.25 without a colon is captured before trailing text. |
+| EXT-2 `Balance 0.00` becomes the total | PASS — local fixture. Total 48.00 takes precedence over a trailing zero balance. |
+| EXT-3 European format `1.234,56` fails | PASS — local fixture. Labeled European total 1.234,56 parses to 1234.56. |
+| EXT-4 Vendor picked wrongly | PARTIAL — local fixtures cover merchant extraction and matching an outgoing invoice to its Bill to customer. Source uses a shared party label pattern. A mixed supplier/customer layout direction matrix is unverified. |
 | EXT-5 Ambiguous dates never flagged | PASS — local regression \| lib/document-extraction.ts, extractFieldsFromText and normalizeDate. Ambiguous or invalid date is absent. Explicit invoice date takes precedence over a due date. Tests cover locale ambiguity, leap days, invalid dates and no automatic match. |
 | EXT-6 No accuracy measurement | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | SEC-8 CSV protection corrupts negative amounts | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | SEC-9 Browser CSV export has no formula protection | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | SEC-10 No security headers | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | SEC-11 Service-role client everywhere | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
-| SEC-12 Sensitive data in logs | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
+| SEC-12 Sensitive data in logs | PARTIAL — local mocked TransactionList regression confirms vendor, transaction ID and reference sentinels are omitted from console.log. Other routes and hosted logs remain unverified. |
 | SEC-13 Dependency vulnerabilities | FAIL — dependency audit \| npm audit --omit=dev reported three moderate findings in archiver, minimatch and readdir-glob. Resolve and verify ZIP compatibility. |
 | SEC-14 localhost fallback for public links | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | SEC-15 Single-tenant guard + metadata race | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
@@ -258,3 +258,9 @@ Before and after in Chrome against localhost with controlled API responses: init
 - Chrome with controlled API responses, before and after: initial empty queue, refresh selects the first item, selecting the second survives an unchanged refresh, removing the second selects the first, a failed refresh retains selection, and an empty refresh clears it.
 - Both runs made six requests each for register, evidence items and managed document IDs, with one intentional register HTTP 503 and zero uncaught browser errors. No live review writes were exercised.
 - Local Vitest: 501 passed in 73 files. TypeScript, production build and diff checks passed. Full lint remains failing at 68 errors and 23 warnings.
+
+### Login recovery and completeness reconciliation (2026-12-04)
+
+- Chrome before and after, controlled authentication responses: login and reset navigation, invalid recovery query and fragment, one POST /auth/v1/recover, visible success, and reload to login passed with zero uncaught errors. Live recovery email and password changes were not exercised.
+- Local: 501 tests across 73 files, TypeScript, production build and diff checks passed. The focused extraction and logging tests passed 47/47. Full lint remains failing at 67 errors and 23 warnings.
+- Amount acceptance is scoped to the tested labels and formats. The OCR corpus above still records missed signed credit totals. Receipt reference and mixed-party direction remain open.
