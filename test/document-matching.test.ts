@@ -313,3 +313,18 @@ describe('historical single-party extraction', () => {
     expect((await matchDocumentToTransactions('fresh-supplier', fresh, undefined, [transaction], 'realm-1')).status).toBe('matched');
   });
 });
+describe('credit and refund transaction type safety', () => {
+  it('does not auto-match a credit note to an ordinary bill with an identical signed total', async () => {
+    const extracted = extractFieldsFromText('CREDIT NOTE\nVendor: Acme Supplies\nInvoice number: INV-123\nDate: 2026-10-01\nTotal: -125.50');
+    const credit = { ...transaction, amount: -125.5 };
+    expect((await matchDocumentToTransactions('credit-to-bill', extracted, undefined, [credit], 'realm-1')).status).toBe('multiple_candidates');
+    expect((await matchDocumentToTransactions('credit-to-credit', extracted, undefined, [{...credit, txnType:'Vendor Credit'}], 'realm-1')).status).toBe('matched');
+  });
+
+  it('only auto-matches a refund receipt to a refund receipt transaction', async () => {
+    const extracted = extractFieldsFromText('REFUND RECEIPT\nVendor: Acme Supplies\nReceipt No: INV-123\nDate: 2026-10-01\nTotal: -125.50');
+    const refund = { ...transaction, amount: -125.5 };
+    expect((await matchDocumentToTransactions('refund-to-bill', extracted, undefined, [refund], 'realm-1')).status).toBe('multiple_candidates');
+    expect((await matchDocumentToTransactions('refund-to-refund', extracted, undefined, [{...refund, txnType:'Refund Receipt'}], 'realm-1')).status).toBe('matched');
+  });
+});

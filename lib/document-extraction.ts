@@ -337,6 +337,8 @@ export function extractFieldsFromText(text: string): ExtractedDocumentFields {
   // Document type detection
   const typePatterns = [
     { pattern: statementHeading, type: 'statement' },
+    { pattern: /^[ \t]*credit[ \t]*(?:memo|note)\b/im, type: 'credit_memo' },
+    { pattern: /^[ \t]*refund[ \t]+receipt\b/im, type: 'refund_receipt' },
     { pattern: /invoice/i, type: 'invoice' },
     { pattern: /bill/i, type: 'bill' },
     { pattern: /receipt/i, type: 'receipt' },
@@ -745,7 +747,13 @@ export async function matchDocumentToTransactions(
     signals: r.signals,
   }));
 
+  const bestEntityType = qboTransactionEntityType(bestMatch.transaction.txnType ?? '');
+  const compatibleCreditOrRefund = docFields.documentType === 'credit_memo'
+    ? bestEntityType === 'CreditMemo' || bestEntityType === 'VendorCredit'
+    : docFields.documentType !== 'refund_receipt' || bestEntityType === 'RefundReceipt';
+
   if (
+    compatibleCreditOrRefund &&
     docFields.documentType !== 'statement' && docFields.partyProvenance !== 'legacy_cache' &&
     bestMatch.confidence >= HIGH_CONFIDENCE_CANDIDATE_SCORE && highConfidenceCount === 1 &&
     bestMatch.signals.vendorMatch && bestMatch.signals.dateMatch &&
