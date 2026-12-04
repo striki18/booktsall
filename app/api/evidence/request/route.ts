@@ -49,7 +49,7 @@ export async function GET(request: Request) {
   const { data, error } = await query.order('created_at', { ascending: true });
 
     if (error) {
-      console.error('Failed to fetch evidence requests:', error);
+      console.error('Failed to fetch evidence requests');
       return NextResponse.json({ error: 'Database error' }, { status: 500 });
     }
 
@@ -150,7 +150,7 @@ export async function POST(request: Request) {
       .maybeSingle();
     if (dupError) {
       // Unexpected DB error while checking duplicates
-      console.error('Duplicate check error:', dupError);
+      console.error('Duplicate check error');
       return NextResponse.json({ error: 'Database error' }, { status: 500 });
     }
     if (dupData) {
@@ -171,7 +171,7 @@ export async function POST(request: Request) {
       .select();
 
     if (insertError) {
-      console.error('Insert evidence request error:', insertError);
+      console.error('Insert evidence request error');
       return NextResponse.json({ error: 'Database error' }, { status: 500 });
     }
 

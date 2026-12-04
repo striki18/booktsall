@@ -32,7 +32,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     if (code === 'NO_REALM_ID' || code === 'FORBIDDEN') {
       return NextResponse.json({ error: 'No authorized QuickBooks company is connected' }, { status: 403 });
     }
-    console.error('Inbox document download failed:', error instanceof Error ? error.message : 'Unknown error');
+    console.error('Inbox document download failed');
     return NextResponse.json({ error: 'Unable to download document' }, { status: 500 });
   }
 }
@@ -75,7 +75,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     const code = error instanceof Error ? error.message : '';
     if (code === 'UNAUTHORIZED') return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     if (code === 'NO_REALM_ID' || code === 'FORBIDDEN') return NextResponse.json({ error: 'No authorized QuickBooks company is connected' }, { status: 403 });
-    console.error('Inbox document delete failed:', error instanceof Error ? error.message : 'Unknown error');
+    console.error('Inbox document delete failed');
     return NextResponse.json({ error: 'Unable to delete document' }, { status: 500 });
   }
 }

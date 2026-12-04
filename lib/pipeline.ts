@@ -135,7 +135,7 @@ export async function generatePackage(
       status === 'started' ? '▶' : status === 'completed' ? '✓' : '✗';
 
     console.log(
-      `${prefix} [${entry.timestamp}] ${stage}: ${message}${
+      `${prefix} [${entry.timestamp}] ${stage}: ${status}${
         counts ? ` (${JSON.stringify(counts)})` : ''
       }`
     );
@@ -719,8 +719,6 @@ export async function runSandboxPipeline(): Promise<PipelineResult> {
   const endDate = '2023-12-31';
 
   console.log(`\n=== Starting Sandbox Pipeline Run ===`);
-  console.log(`Company: ${companyId}`);
-  console.log(`Date Range: ${startDate} to ${endDate}\n`);
 
   return generatePackage(companyId, startDate, endDate);
 }

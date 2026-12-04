@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
       .eq('realm_id', requestedRealmId);
 
     if (error) {
-      console.error('Check-register query error:', error);
+      console.error('Check-register query error');
       return NextResponse.json({ error: 'Database query failed' }, { status: 500 });
     }
 
@@ -69,7 +69,7 @@ export async function GET(request: NextRequest) {
     if (message === 'FORBIDDEN') {
       return NextResponse.json({ error: 'Forbidden: Cannot access other realm data' }, { status: 403 });
     }
-    console.error('Check-register unexpected error:', e);
+    console.error('Check-register unexpected error');
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

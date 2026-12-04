@@ -24,7 +24,7 @@ export async function GET(
     const attachable = normalized.find(a => a.attachableId === attachableId);
     if (!attachable) {
       // Phase 5C: Log and return structured failure with failed[] array
-      console.error(`Download failed for attachableId=${attachableId}: Attachable not found`);
+      console.error('QuickBooks attachment was not found');
       const failedEntry = {
         success: false,
         error: 'Attachable not found',

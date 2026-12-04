@@ -259,8 +259,8 @@ async function extractFieldsFromAllDocuments(documents: ExtractableRegisterDocum
         const text = await extractTextFromDocument(buffer, doc.content_type);
         const fields = extractFieldsFromText(text);
         fieldsMap.set(doc.id, fields);
-      } catch (e) {
-        console.error(`Failed to extract fields from document ${doc.id}:`, e);
+      } catch {
+        console.error('Failed to extract document fields');
         fieldsMap.set(doc.id, {
           vendorName: null,
           documentDate: null,
@@ -1173,7 +1173,7 @@ export async function updateRegisterForDocument(
         .eq('id', missingData.id);
 
       if (error) {
-        console.error(`Failed to update MISSING entry to ${newRegisterState} for document ${documentId}:`, error.message);
+        console.error('Failed to update evidence register');
         return null;
       }
 
@@ -1245,7 +1245,7 @@ export async function updateRegisterForDocument(
       .eq('id', existingEntry.id);
 
     if (error) {
-      console.error(`Failed to update register entry for document ${documentId}:`, error.message);
+      console.error('Failed to update evidence register');
       return null;
     }
 

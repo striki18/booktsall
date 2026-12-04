@@ -38,7 +38,7 @@ export async function GET(
       .eq('id', id);
 
     if (error) {
-      console.error('Failed to fetch evidence request by id:', error);
+      console.error('Failed to fetch evidence request by id');
       return NextResponse.json({ error: 'Database error' }, { status: 500 });
     }
 
@@ -126,7 +126,7 @@ export async function PATCH(
     if (fetchError.code === 'PGRST116' || fetchError.details?.includes('Row not found')) {
       return NextResponse.json({ error: 'Evidence request not found' }, { status: 404 });
     }
-    console.error('Failed to fetch evidence request for PATCH:', fetchError);
+    console.error('Failed to fetch evidence request for PATCH');
     return NextResponse.json({ error: 'Database error' }, { status: 500 });
   }
 
@@ -148,7 +148,7 @@ export async function PATCH(
     .select();
 
   if (updateError) {
-    console.error('Failed to update evidence request:', updateError);
+    console.error('Failed to update evidence request');
     return NextResponse.json({ error: 'Database error' }, { status: 500 });
   }
 

@@ -119,7 +119,7 @@ export async function GET(request: NextRequest) {
     const resolvedOutputDir = path.resolve(outputDir);
     
     if (!resolvedZipPath.startsWith(resolvedOutputDir)) {
-      console.error(`Path traversal attempt detected: ${zipPath}`);
+      console.error('Invalid package download path');
       return NextResponse.json(
         { error: 'Invalid package identifier' },
         { status: 400 }

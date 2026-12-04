@@ -26,7 +26,7 @@ export async function GET(request: Request) {
       .eq('engagement_id', engagementId);
 
     if (error) {
-      console.error('Failed to load evidence plan:', error);
+      console.error('Failed to load evidence plan');
       return NextResponse.json({ error: 'Failed to load evidence plan' }, { status: 500 });
     }
 

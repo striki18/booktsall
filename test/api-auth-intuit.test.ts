@@ -69,6 +69,21 @@ describe('QuickBooks OAuth and token-status routes', () => {
     expect(JSON.stringify(body)).not.toContain('private-');
   });
 
+  it('keeps token lookup exception details out of logs and responses', async () => {
+    mocks.requireUser.mockResolvedValue({ app_metadata: { realm_id: 'realm-1' } });
+    mocks.getStoredToken.mockRejectedValueOnce(new Error('PRIVATE_TOKEN_LOOKUP_SENTINEL'));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const response = await tokenStatus();
+      expect(response.status).toBe(500);
+      expect(await response.json()).toEqual({ error: 'Unable to read QuickBooks connection status' });
+      expect(log.mock.calls.flat().join(' ')).not.toContain('PRIVATE_TOKEN_LOOKUP_SENTINEL');
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+
   it('registers an OAuth company membership and preserves prior authorized realms', async () => {
     const originalClientId = process.env.INTUIT_CLIENT_ID;
     const originalClientSecret = process.env.INTUIT_CLIENT_SECRET;

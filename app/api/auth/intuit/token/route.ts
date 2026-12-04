@@ -18,7 +18,7 @@ export async function GET() {
   } catch (error) {
     const code = error instanceof Error ? error.message : '';
     if (code === 'UNAUTHORIZED') return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
-    console.error('QuickBooks token status failed:', code || 'Unknown error');
+    console.error('QuickBooks token status failed');
     return NextResponse.json({ error: 'Unable to read QuickBooks connection status' }, { status: 500 });
   }
 }

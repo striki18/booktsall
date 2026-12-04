@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (inboxError && inboxError.code !== 'PGRST116') {
-      console.error('Error fetching inbox:', inboxError);
+      console.error('Error fetching inbox');
       return NextResponse.json({ error: 'Failed to fetch inbox' }, { status: 500 });
     }
 
@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
         .single();
 
       if (createError) {
-        console.error('Error creating inbox:', createError);
+        console.error('Error creating inbox');
         return NextResponse.json({ error: 'Failed to create inbox' }, { status: 500 });
       }
       inbox = newInbox;
@@ -69,7 +69,7 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (requestError) {
-      console.error('Error creating collection request:', requestError);
+      console.error('Error creating collection request');
       return NextResponse.json({ error: 'Failed to create collection request' }, { status: 500 });
     }
 
@@ -88,8 +88,8 @@ export async function POST(request: NextRequest) {
         created_at: newRequest.created_at,
       },
     });
-  } catch (error) {
-    console.error('Inbox API error:', error);
+  } catch {
+    console.error('Inbox API error');
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
@@ -114,7 +114,7 @@ export async function GET(request: NextRequest) {
       .single();
 
     if (error && error.code !== 'PGRST116') {
-      console.error('Error fetching inbox:', error);
+      console.error('Error fetching inbox');
       return NextResponse.json({ error: 'Failed to fetch inbox' }, { status: 500 });
     }
 
@@ -134,8 +134,8 @@ export async function GET(request: NextRequest) {
         created_at: inbox.created_at,
       },
     });
-  } catch (error) {
-    console.error('Inbox GET error:', error);
+  } catch {
+    console.error('Inbox GET error');
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

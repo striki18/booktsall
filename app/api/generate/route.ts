@@ -185,9 +185,9 @@ export async function POST(request: NextRequest) {
       });
     });
 
-  } catch (error) {
+  } catch {
     // Catch any unexpected errors at the API boundary
-    console.error('Unexpected error in /api/generate:', error instanceof Error ? error.name : 'Unknown error');
+    console.error('Unexpected package generation error');
     return NextResponse.json(
       {
         success: false,

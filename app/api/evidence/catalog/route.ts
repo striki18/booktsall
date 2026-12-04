@@ -16,7 +16,7 @@ export async function GET() {
       .order('display_order', { ascending: true });
 
     if (error) {
-      console.error('Failed to load evidence catalog:', error);
+      console.error('Failed to load evidence catalog');
       return NextResponse.json(
         { error: 'Failed to load evidence catalog' },
         { status: 500 }
@@ -25,8 +25,8 @@ export async function GET() {
 
     // data will be null if no rows; return empty array in that case.
     return NextResponse.json(data ?? []);
-  } catch (e) {
-    console.error('Unexpected error loading evidence catalog:', e);
+  } catch {
+    console.error('Unexpected error loading evidence catalog');
     return NextResponse.json(
       { error: 'Failed to load evidence catalog' },
       { status: 500 }

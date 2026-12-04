@@ -161,7 +161,7 @@ export async function GET() {
   } catch (error) {
     const response = authFailure(error);
     if (response) return response;
-    console.error('Firm inbox GET error:', error instanceof Error ? error.message : 'Unknown error');
+    console.error('Firm inbox GET error');
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
@@ -208,7 +208,7 @@ export async function POST(request: NextRequest) {
       });
 
       if (registerError) {
-        console.error('Error fetching qbo_evidence_register:', registerError);
+        console.error('Error fetching qbo_evidence_register');
         return NextResponse.json({ error: 'Failed to fetch evidence register' }, { status: 500 });
       }
 
@@ -237,7 +237,7 @@ export async function POST(request: NextRequest) {
     });
 
     if (inboxError && inboxError.code !== 'PGRST116') {
-      console.error('Error fetching company inbox:', inboxError);
+      console.error('Error fetching company inbox');
       return NextResponse.json({ error: 'Failed to fetch company inbox' }, { status: 500 });
     }
 
@@ -253,7 +253,7 @@ export async function POST(request: NextRequest) {
       });
 
       if (createInboxError) {
-        console.error('Error creating company inbox:', createInboxError);
+        console.error('Error creating company inbox');
         return NextResponse.json({ error: 'Failed to create company inbox' }, { status: 500 });
       }
 
@@ -275,7 +275,7 @@ export async function POST(request: NextRequest) {
     });
 
     if (requestError) {
-      console.error('Error creating collection request:', requestError);
+      console.error('Error creating collection request');
       return NextResponse.json({ error: 'Failed to create collection request' }, { status: 500 });
     }
 
@@ -288,7 +288,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const response = authFailure(error);
     if (response) return response;
-    console.error('Firm inbox POST error:', error instanceof Error ? error.message : 'Unknown error');
+    console.error('Firm inbox POST error');
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
@@ -309,7 +309,7 @@ export async function PATCH() {
       return NextResponse.json({ error: 'Company inbox not found' }, { status: 404 });
     }
     if (error) {
-      console.error('Firm inbox token rotation failed:', error.message);
+      console.error('Firm inbox token rotation failed');
       return NextResponse.json({ error: 'Failed to rotate inbox link' }, { status: 500 });
     }
 
@@ -319,7 +319,7 @@ export async function PATCH() {
   } catch (error) {
     const response = authFailure(error);
     if (response) return response;
-    console.error('Firm inbox token rotation failed:', error instanceof Error ? error.message : 'Unknown error');
+    console.error('Firm inbox token rotation failed');
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
