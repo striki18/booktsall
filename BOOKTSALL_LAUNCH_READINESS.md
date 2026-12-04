@@ -395,3 +395,54 @@ Full Vitest passed 540 tests in 75 files. TypeScript, production build, zero-war
 - Targeted local tests reproduced credit notes and refund receipts matching ordinary bills solely because their signed totals and other fields agreed. The correction requires a compatible QuickBooks credit or refund entity before an automatic match, preserves review suggestions, and leaves OCR defaults unchanged. TypeScript, zero-warning ESLint and all 542 tests passed locally.
 - Full-stack native ARM64 build failed because no PaddlePaddle 3.3.0 wheel was available for the image environment. The pinned full stack did not execute on ARM64. No downgrade was made.
 - The [corrected rerun 47419284771](https://github.com/striki18/booktsall/actions/runs/47419284771) evaluates unchanged source fixtures plus independent synthetic layouts and gathers native runtime resource counters. Infra used standard public GitHub-hosted Ubuntu runners and synthetic data only.
+
+Tesseract and RapidOCR native jobs completed successfully in the corrected run. The corpus below reports correct expected fields as **counterparty / reference / date / signed total**. Excluded totals (for example on statements) are outside the denominator. Timings are wall-clock seconds for the complete set.
+
+| Engine / architecture | Dataset | Correct expected fields | Review | Unsafe automatic matches | Time (s) | CPU (s) | Peak (MiB) |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: |
+| Tesseract x64 | Original | 79/92 / 77/89 / 81/92 / 80/92 | 36/100 | 0 | 31.960 | 36.556 | 240.961 |
+| Tesseract x64 | Held out | 35/36 / 36/36 / 35/36 / 29/30 | 9/36 | 0 | 16.490 | 18.501 | 281.676 |
+| Tesseract ARM64 | Original | 79/92 / 77/89 / 81/92 / 80/92 | 36/100 | 0 | 32.644 | 36.365 | 245.109 |
+| Tesseract ARM64 | Held out | 35/36 / 36/36 / 35/36 / 29/30 | 9/36 | 0 | 16.751 | 18.341 | 285.043 |
+| RapidOCR x64 | Original | 92/92 / 89/89 / 91/92 / 92/92 | 20/100 | 0 | 186.418 | 279.861 | 835.207 |
+| RapidOCR x64 | Held out | 36/36 / 36/36 / 36/36 / 30/30 | 6/36 | 0 | 71.333 | 104.371 | 837.621 |
+| RapidOCR ARM64 | Original | 92/92 / 89/89 / 92/92 / 92/92 | 19/100 | 0 | 171.751 | 275.178 | 689.160 |
+| RapidOCR ARM64 | Held out | 36/36 / 36/36 / 36/36 / 30/30 | 6/36 | 0 | 66.292 | 103.850 | 694.395 |
+
+| Engine / architecture | Worker image (bytes) | Limit (GiB) | Result | Peak (MiB) | CPU (s) | ZIP (s) | OOM kills |
+| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| Tesseract x64 | 946101239 | 1 | PASS | 736.281 | 9.979 | 5.569 | 0 |
+| Tesseract x64 | 946101239 | 2 | PASS | 764.246 | 10.194 | 5.671 | 0 |
+| Tesseract x64 | 946101239 | 4 | PASS | 760.371 | 9.786 | 5.412 | 0 |
+| Tesseract ARM64 | 949976581 | 1 | PASS | 767.277 | 8.365 | 4.559 | 0 |
+| Tesseract ARM64 | 949976581 | 2 | PASS | 808.914 | 8.343 | 4.555 | 0 |
+| Tesseract ARM64 | 949976581 | 4 | PASS | 790.652 | 8.356 | 4.543 | 0 |
+| RapidOCR x64 | 1589965508 | 1 | FAIL | 1024.000 | 19.394 | — | 3 |
+| RapidOCR x64 | 1589965508 | 2 | PASS | 1491.766 | 29.408 | 9.833 | 0 |
+| RapidOCR x64 | 1589965508 | 4 | PASS | 1493.535 | 29.216 | 9.451 | 0 |
+| RapidOCR ARM64 | 1486022999 | 1 | FAIL | 1024.000 | 20.070 | — | 2 |
+| RapidOCR ARM64 | 1486022999 | 2 | PASS | 1279.273 | 24.121 | 6.667 | 0 |
+| RapidOCR ARM64 | 1486022999 | 4 | PASS | 1302.254 | 24.178 | 6.603 | 0 |
+
+The combined job ran 24 login-page HTTP requests, four OCR fixtures and a 200 MiB package ZIP with SHA-256 read-back in the same two-vCPU cgroup. The Next build was mounted into the worker image, so reported image bytes exclude the mounted build and its dependencies. The workload used synthetic fixtures and offline services. It establishes a container resource floor for that workload. It leaves authenticated concurrent traffic, durable external queues and hosted acceptance open.
+
+The held-out set contains six examples each of receipts, credits/refunds, supplier direction, customer direction, regional amounts and statements. Both lightweight engines extracted all six receipt references, signed credit totals, supplier counterparties and regional totals on each architecture. Both referred all six bank statements for review and excluded their aggregate totals. Tesseract missed one receipt counterparty and one customer-layout date and total. RapidOCR matched all independently specified fields on that held-out set. The CI reports include per-document verdicts and category summaries.
+
+Windows verification after the safety guard: 542 Vitest tests across 75 files, TypeScript, ESLint with zero warnings, and Git diff checks passed. Production build passed with offline placeholder Supabase build configuration. The initial bare build stopped during page-data collection because the Supabase URL was absent.
+
+#### Three-engine x64 results
+
+The pinned PaddleOCR → docTR → Tesseract stack completed the corrected x64 job. All 136 documents in both datasets were synthetic. The three-engine worker image was 3,956,527,731 bytes.
+
+| Dataset | Counterparty / reference / date / signed total | Review | Unsafe automatic matches | Wall time (s) | CPU (s) | Peak (MiB) |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| Original | 92/92 / 89/89 / 91/92 / 92/92 | 20/100 | 0 | 938.087 | 1561.606 | 3297.727 |
+| Held out | 36/36 / 36/36 / 36/36 / 27/30 | 9/36 | 0 | 417.516 | 696.808 | 3871.105 |
+
+| Concurrent limit (GiB) | Result | Peak (MiB) | CPU (s) | ZIP (s) | OOM kills |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | FAIL | 1024.000 | 38.800 | — | 9 |
+| 2 | FAIL | 2048.000 | 69.424 | 6.232 | 1 |
+| 4 | PASS | 3288.703 | 92.568 | 6.154 | 0 |
+
+RapidOCR is the preferred candidate based on the synthetic comparison: zero unsafe automatic matches, fewer held-out reviews than the three-engine stack, lower CPU and memory, and native ARM64 support. The resource floor observed for combined RapidOCR was 2 GiB. The recommended hosting candidate is one eligible and available Always Free OCI Ampere VM with persistent disk and headroom above that floor. Account eligibility and regional capacity remain unverified. If suitable free capacity is unavailable, keep the sandbox local pending a hosting decision. This benchmark does not establish hosted or real-customer readiness. The active OCR implementation remains unchanged.
