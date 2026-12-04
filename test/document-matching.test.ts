@@ -230,3 +230,14 @@ it.each([
 ])('leaves an unverified document total unset for %j', text => {
   expect(extractFieldsFromText(text).totalAmount).toBeNull();
 });
+describe('receipt references', () => {
+  it.each(['Receipt No: RC-104', 'Receipt # RC-104', 'Receipt reference: RC-104'])('extracts %s', (line) => {
+    expect(extractFieldsFromText('RECEIPT\n' + line).documentNumber).toBe('RC-104');
+  });
+
+  it('does not promote dates, arbitrary payment IDs or conflicting receipt references', () => {
+    expect(extractFieldsFromText('Receipt date: 2026-12-01\nPayment ID: TX-44').documentNumber).toBeNull();
+    expect(extractFieldsFromText('Receipt No: RC-104\nReceipt # RC-105').documentNumber).toBeNull();
+    expect(extractFieldsFromText('Invoice number: INV-123').documentNumber).toBe('INV-123');
+  });
+});

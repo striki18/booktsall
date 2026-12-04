@@ -328,6 +328,15 @@ export function extractFieldsFromText(text: string): ExtractedDocumentFields {
     }
   }
 
+  const receiptReferences = new Set(lines.flatMap((line) => {
+    const match = line.match(/^[ \t]*receipt[ \t]+(?:no\.?|number|ref\.?|reference|#)(?:[ \t]*[:#][ \t]*|[ \t]+)([A-Za-z0-9]+(?:[-/][A-Za-z0-9]+)*)(?=[ \t]*$)/i);
+    return match?.[1] && /\d/.test(match[1]) ? [match[1]] : [];
+  }));
+
+  if (receiptReferences.size > 0) {
+    result.documentNumber = receiptReferences.size === 1 ? [...receiptReferences][0] : null;
+  }
+
   // Document type detection
   const typePatterns = [
     { pattern: /invoice/i, type: 'invoice' },
