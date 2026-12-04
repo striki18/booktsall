@@ -225,6 +225,8 @@ it.each(['05-10-2026', '2026-02-31'])('does not auto-match an invoice dated %s',
 it.each([
   'Previous balance $900.00\nTax $25.50\n12345',
   'Amount due: 125.50',
+  'Total Due: 125.50',
+  'Total Due: 125.50\nDeposit applied: 50.00',
   'Balance due: 125.50',
   'Total 125.50\nTotal 111.50',
 ])('leaves an unverified document total unset for %j', text => {
@@ -327,4 +329,9 @@ describe('credit and refund transaction type safety', () => {
     expect((await matchDocumentToTransactions('refund-to-bill', extracted, undefined, [refund], 'realm-1')).status).toBe('multiple_candidates');
     expect((await matchDocumentToTransactions('refund-to-refund', extracted, undefined, [{...refund, txnType:'Refund Receipt'}], 'realm-1')).status).toBe('matched');
   });
+});
+
+it('uses an explicitly labelled invoice total instead of an outstanding amount', () => {
+  const fields = extractFieldsFromText('Invoice\nInvoice Total: 350.00\nTotal Due: 100.00\nDeposit applied: 250.00');
+  expect(fields.totalAmount).toBe(350);
 });

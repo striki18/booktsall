@@ -296,7 +296,7 @@ export function extractFieldsFromText(text: string): ExtractedDocumentFields {
   const isStatement = statementHeading.test(text);
 
   // Use only explicit whole-line totals and preserve the printed sign.
-  const totalLabels = ['grand total', 'total amount', 'total', 'gesamtbetrag'];
+  const totalLabels = ['grand total', 'total amount', 'total', 'gesamtbetrag', 'invoice total'];
   for (const label of isStatement ? [] : totalLabels) {
     const pattern = new RegExp(`^[ \\t]*${label}(?:[ \\t]*:[ \\t]*|[ \\t]+(?=[-($€£₹0-9]|INR\\b|Rs\\.?[ \\t]|USD\\b|EUR\\b|GBP\\b))(.+)$`, 'i');
     const values = lines.flatMap(line => {
