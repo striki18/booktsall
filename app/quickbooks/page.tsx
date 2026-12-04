@@ -418,15 +418,23 @@ export default function QuickbooksPage() {
   });
   const [registerEndDate, setRegisterEndDate] = useState(() => localDateValue(new Date()));
 
-  const loadTransactionQuestions = useCallback(async () => {
+  const loadTransactionQuestions = useCallback((signal?: AbortSignal) => {
     if (authStatus !== 'signed_in' || !realmId) return;
-    const response = await fetch('/api/transaction-questions', { cache: 'no-store' });
-    if (!response.ok) return;
-    const body = await response.json();
-    if (Array.isArray(body)) setTransactionQuestions(body);
+    return fetch('/api/transaction-questions', { cache: 'no-store', signal })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const body = await response.json();
+        if (!signal?.aborted && Array.isArray(body)) setTransactionQuestions(body);
+      });
   }, [authStatus, realmId]);
 
-  useEffect(() => { void loadTransactionQuestions(); }, [loadTransactionQuestions]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadTransactionQuestions(controller.signal)?.catch(() => {
+      // A background refresh failure keeps the last successful list.
+    });
+    return () => controller.abort();
+  }, [loadTransactionQuestions]);
 
   const createTransactionQuestion = async () => {
     if (!questionTransaction?.txnId || !questionBody.trim()) return;
