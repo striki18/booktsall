@@ -43,7 +43,7 @@ Application review checkpoint: codex/hosted-pilot-review at 15001d2. Hosted pilo
 | Worker image | Verify Linux OCR and queue recovery independently | PASS — Linux component CI | Run 46925752083 verified Linux recognition. Run 47065841720 measured individual memory and concurrent rejection/retry. Run 47065940872 verified disposable PostgreSQL lease recovery. Hosted runner recovery remains open. |
 | Migration rollout | Apply only upload migrations 01900 and 02000 to the new development project | PASS — live sandbox | Backup checksum matched the restored archive. Both migrations committed in one verified transaction on the isolated development project. RLS, grants, trigger and the original 86 / 1 / 0 row counts passed. |
 | Vercel secrets and redirects | Configured secrets and verified HTTPS callback URLs | BLOCKED — hosted origin and callbacks | Vercel Production environment is configured with sandbox credentials and stable server keys. Deployment origin, Supabase redirects, Intuit callback and worker origin are unverified. Upload flag remains disabled. |
-| Full lint | Repository lint exits zero | FAIL — local | Runtime typing: 37 errors and 15 warnings, down from 56 errors and 17 warnings at 781e7ac. Zero React Hooks diagnostics. |
+| Full lint | Repository lint exits zero | FAIL — local | Runtime typing: 30 errors and 15 warnings, down from 56 errors and 17 warnings at 781e7ac. Zero React Hooks diagnostics. |
 | Hosted acceptance | Browser, API, Storage, OCR and QBO sandbox workflows succeed on the deployed pilot | BLOCKED — no verified deployment | Build and sandbox component results do not establish hosted acceptance. No pilot URL or deployment ID verified. |
 
 ## Linux OCR benchmark — December 2, 2026
@@ -325,3 +325,9 @@ Before and after in Chrome against localhost with controlled API responses: init
 - Focused: 24 CSV and read-authorization tests and 39 legacy ZIP and pipeline tests passed. File lint, TypeScript and diff checks passed.
 - Full checkpoint: 502 tests across 73 files and production build passed. Nine Chrome fixture scenarios passed for login recovery, Documents, Evidence Review, transaction questions, evidence rules, deep links, token health, workspace activity and package generation. No live services were used for these Chrome runs.
 - Full ESLint still fails with 37 errors and 15 warnings. No React Hooks findings.
+
+### Runtime typing: QuickBooks identity and attachment responses (2026-12-04)
+
+- Validate QuickBooks JSON object shapes at the transaction identity, attachment listing and upload-response boundaries. Preserve pagination, all attachment references, exact transaction identity and the one-shot upload policy.
+- Thirty focused tests passed, including new identity and multi-reference fixtures. Full suite: 504 tests across 73 files. TypeScript, production build and diff checks passed. Chrome token status, activity and generation fixtures passed again. No Intuit requests were made during verification.
+- Full lint still fails with 30 errors and 15 warnings, including zero React Hooks findings. Remaining runtime typing precedes test mock and warning cleanup.

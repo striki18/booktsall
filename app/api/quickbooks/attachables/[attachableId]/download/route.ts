@@ -90,7 +90,7 @@ export async function GET(
     return new NextResponse(new Uint8Array(bytes), {
       status: 200,
       headers: {
-        'content-type': attachable.contentType || 'application/octet-stream',
+        'content-type': 'application/octet-stream',
         'content-length': String(bytes.length),
         'content-disposition': `attachment; filename*=UTF-8''${encodedName}`,
         'cache-control': 'private, no-store',

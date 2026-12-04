@@ -474,7 +474,7 @@ export async function getAttachables(requestedRealmId?: string) {
     let startPosition = 1; // QuickBooks uses 1‑based indexing.
     const sandboxDomain = 'https://sandbox-quickbooks.api.intuit.com';
     const baseQuery = 'SELECT * FROM Attachable';
-    const allAttachables: any[] = [];
+    const allAttachables: unknown[] = [];
     let lastHttpStatus: number | null = null;
 
     while (true) {
@@ -497,10 +497,10 @@ export async function getAttachables(requestedRealmId?: string) {
         throw quickBooksHttpError('Failed to fetch Attachable query', res.status);
       }
 
-      const raw = await res.json();
+      const raw: unknown = await res.json();
       // QuickBooks may nest the results under `QueryResponse.Attachable` or directly
       // under `Attachable`. Normalise to an array.
-      const batch = raw?.QueryResponse?.Attachable ?? raw?.Attachable ?? [];
+      const batch = readAttachables(raw);
       if (Array.isArray(batch)) {
         allAttachables.push(...batch);
       } else if (batch) {
@@ -570,6 +570,10 @@ export async function getAttachableById(attachableId: string, requestedRealmId?:
   });
 }
 
+function qboRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 /** Read one transaction by its exact QBO entity type and ID for write preflight. */
 export async function getTransactionById(entityType: string, entityId: string, requestedRealmId?: string) {
   const { qboTransactionEntityType } = await import('./qbo-transaction-types');
@@ -592,10 +596,11 @@ export async function getTransactionById(entityType: string, entityId: string, r
       await response.text();
       throw quickBooksHttpError('QuickBooks transaction verification failed', response.status);
     }
-    const body = await response.json();
-    const rows = body?.QueryResponse?.[entityType];
-    const transactions = Array.isArray(rows) ? rows : rows ? [rows] : [];
-    const transaction = transactions.find((row: any) => String(row?.Id ?? '') === entityId) ?? null;
+    const body: unknown = await response.json();
+    const queryResult = body && typeof body === 'object' && 'QueryResponse' in body ? body.QueryResponse : null;
+    const rows = qboRecord(queryResult) ? queryResult[entityType] : null;
+    const transactions: unknown[] = Array.isArray(rows) ? rows : rows ? [rows] : [];
+    const transaction = transactions.find((row) => qboRecord(row) && String(row.Id ?? '') === entityId) ?? null;
     return { transaction, httpStatus: response.status };
   });
 }
@@ -798,46 +803,45 @@ export function buildQboTransactionUrl(txnType: string | null, txnId: string | n
  * array (`AttachableRef[0].EntityRef`). If the reference array is missing or the
  * fields are undefined, the corresponding output fields are set to `null`.
  */
-export function normalizeAttachables(raw: any): any[] {
-  // The source data can be in one of three shapes:
-  // 1. The original QuickBooks response where attachables are nested under
-  //    `QueryResponse.Attachable` or directly under `Attachable`.
-  // 2. The wrapper returned by `getAttachables()` – an object with an
-  //    `attachables` property containing the array.
-  // 3. Directly an array (e.g., when a caller passes `raw?.attachables` as we
-  //    did in the route before fixing this function).
-  // Support all three without altering existing callers.
+export interface NormalizedAttachable {
+  attachableId: string | null;
+  fileName: string | null;
+  fileSize: number | null;
+  downloadUrl: string | null;
+  entityType: string | null;
+  entityId: string | null;
+  orphaned: boolean;
+  createdAt?: string;
+}
 
-  let attachables: any[] = [];
+function readAttachables(raw: unknown): unknown {
+  if (!qboRecord(raw)) return [];
+  const query = raw.QueryResponse;
+  return (qboRecord(query) ? query.Attachable : undefined) ?? raw.Attachable ?? [];
+}
 
-  if (Array.isArray(raw)) {
-    // Case 3 – raw is already the array.
-    attachables = raw;
-  } else if (raw && Array.isArray(raw.attachables)) {
-    // Case 2 – wrapper object from getAttachables().
-    attachables = raw.attachables;
-  } else {
-    // Case 1 – original QuickBooks shape.
-    attachables = raw?.QueryResponse?.Attachable ?? raw?.Attachable ?? [];
-  }
+function qboIdentifier(value: unknown): string | null {
+  if (typeof value === 'string') return value;
+  return typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : null;
+}
 
-  // Ensure we always work with an array.
-  if (!Array.isArray(attachables)) {
-    attachables = attachables ? [attachables] : [];
-  }
-
-  // Phase 3D – produce one row per AttachableRef. If none exist, flag as orphaned.
-  const normalized: any[] = [];
+export function normalizeAttachables(raw: unknown): NormalizedAttachable[] {
+  const batch = Array.isArray(raw) ? raw
+    : qboRecord(raw) && Array.isArray(raw.attachables) ? raw.attachables
+    : readAttachables(raw);
+  const attachables: unknown[] = Array.isArray(batch) ? batch : batch ? [batch] : [];
+  const normalized: NormalizedAttachable[] = [];
   for (const a of attachables) {
-    const refs = a?.AttachableRef ?? [];
-    const createdAt = a?.MetaData?.CreateTime;
+    const record = qboRecord(a) ? a : {};
+    const refs: unknown = record.AttachableRef;
+    const createdAt = qboRecord(record.MetaData) ? record.MetaData.CreateTime : undefined;
     // If there are no references, create a single orphaned entry.
     if (!Array.isArray(refs) || refs.length === 0) {
       normalized.push({
-        attachableId: a?.Id ?? null,
-        fileName: a?.FileName ?? null,
-        fileSize: a?.Size ?? null,
-        downloadUrl: a?.TempDownloadUrl ?? null,
+        attachableId: qboIdentifier(record.Id),
+        fileName: typeof record.FileName === 'string' ? record.FileName : null,
+        fileSize: typeof record.Size === 'number' ? record.Size : null,
+        downloadUrl: typeof record.TempDownloadUrl === 'string' ? record.TempDownloadUrl : null,
         entityType: null,
         entityId: null,
         orphaned: true,
@@ -847,15 +851,17 @@ export function normalizeAttachables(raw: any): any[] {
     }
 
     // For each reference, create a mapping row.
-    for (const refEntry of refs) {
-      const entityRef = refEntry?.EntityRef ?? {};
+    const references: unknown[] = refs;
+    for (const refEntry of references) {
+      const reference = qboRecord(refEntry) ? refEntry.EntityRef : null;
+      const entityRef = qboRecord(reference) ? reference : {};
       normalized.push({
-        attachableId: a?.Id ?? null,
-        fileName: a?.FileName ?? null,
-        fileSize: a?.Size ?? null,
-        downloadUrl: a?.TempDownloadUrl ?? null,
-        entityType: entityRef?.type ?? null,
-        entityId: entityRef?.value ?? null,
+        attachableId: qboIdentifier(record.Id),
+        fileName: typeof record.FileName === 'string' ? record.FileName : null,
+        fileSize: typeof record.Size === 'number' ? record.Size : null,
+        downloadUrl: typeof record.TempDownloadUrl === 'string' ? record.TempDownloadUrl : null,
+        entityType: typeof entityRef.type === 'string' ? entityRef.type : null,
+        entityId: qboIdentifier(entityRef.value),
         orphaned: false,
         ...(typeof createdAt === 'string' && Number.isFinite(Date.parse(createdAt)) ? { createdAt } : {}),
       });
@@ -885,7 +891,7 @@ export function normalizeAttachables(raw: any): any[] {
  * from the immutable attempt log rather than retried automatically.
  */
 export interface UploadAttachableResult {
-  attachable: any;
+  attachable: Record<string, unknown> | undefined;
   httpStatus: number;
 }
 
@@ -958,15 +964,15 @@ export async function uploadAttachable(
     throw quickBooksHttpError(`Upload failed: ${res.status}`, res.status);
   }
 
-  const result = await res.json();
-  // Upload returns one AttachableResponse per file, unlike entity reads.
-  // This function sends exactly one file; ambiguous batches stay unresolved.
-  if (Array.isArray(result?.AttachableResponse)) {
-    const responses = result.AttachableResponse;
-    return {
-      attachable: responses.length === 1 && !responses[0]?.Fault ? responses[0]?.Attachable : undefined,
-      httpStatus: res.status,
-    };
+  const result: unknown = await res.json();
+  const body = qboRecord(result) ? result : {};
+  // One upload has one expected response. Leave ambiguous responses unresolved.
+  if (Array.isArray(body.AttachableResponse)) {
+    const responses: unknown[] = body.AttachableResponse;
+    const response = responses[0];
+    const attachment = responses.length === 1 && qboRecord(response) && !response.Fault ? response.Attachable : undefined;
+    return { attachable: qboRecord(attachment) ? attachment : undefined, httpStatus: res.status };
   }
-  return { attachable: result?.Attachable ?? result?.attachable ?? result, httpStatus: res.status };
+  const attachment = body.Attachable ?? body.attachable ?? result;
+  return { attachable: qboRecord(attachment) ? attachment : undefined, httpStatus: res.status };
 }

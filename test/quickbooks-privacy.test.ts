@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../lib/supabase-admin', () => ({ supabaseAdmin: { from: vi.fn() } }));
 
-import { getAccessToken, getTransactions, storeToken } from '../lib/quickbooks';
+import { getAccessToken, getTransactionById, getTransactions, normalizeAttachables, storeToken } from '../lib/quickbooks';
 
 beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', '');
@@ -41,6 +41,33 @@ describe('QuickBooks transaction log privacy', () => {
 
     await expect(getAccessToken('realm-b')).rejects.toThrow('No QuickBooks token found');
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('checks exact transaction identity in an authenticated QuickBooks response', async () => {
+    const realmId = 'transaction-verification-realm';
+    await storeToken({ access_token: 'fixture-access', refresh_token: 'fixture-refresh', expires_at: new Date(Date.now() + 3600000).toISOString() }, realmId);
+    const invoice = { Id: '10', TotalAmt: 175 };
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json({ QueryResponse: { Invoice: [null, 10, { Id: '11' }, invoice] } }))
+      .mockResolvedValueOnce(Response.json({ QueryResponse: { Invoice: { Id: '11' } } }));
+
+    await expect(getTransactionById('Invoice', '10', realmId)).resolves.toEqual({ transaction: invoice, httpStatus: 200 });
+    await expect(getTransactionById('Invoice', '10', realmId)).resolves.toEqual({ transaction: null, httpStatus: 200 });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('normalizes QuickBooks attachment references without losing distinct transactions', () => {
+    const attachment = { Id: '43', FileName: 'receipt.pdf', Size: 18, AttachableRef: [
+      { EntityRef: { type: 'Bill', value: '1' } },
+      { EntityRef: { type: 'Invoice', value: '10' } },
+    ] };
+    const expected = [
+      expect.objectContaining({ attachableId: '43', fileSize: 18, entityType: 'Bill', entityId: '1' }),
+      expect.objectContaining({ attachableId: '43', fileSize: 18, entityType: 'Invoice', entityId: '10' }),
+    ];
+    expect(normalizeAttachables({ QueryResponse: { Attachable: attachment } })).toEqual(expected);
+    expect(normalizeAttachables({ attachables: [attachment] })).toEqual(expected);
+    expect(normalizeAttachables([attachment])).toEqual(expected);
   });
 
   it('rejects a TransactionList Fault body even when HTTP status is 200', async () => {
