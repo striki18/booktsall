@@ -740,11 +740,8 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
     }
   }, []);
 
-  const fetchWorkspaceActivity = useCallback(async () => {
+  const requestWorkspaceActivity = useCallback(() => {
     if (!realmId || !startDate || !endDate) return;
-    setWorkspaceActivityLoading(true);
-    setWorkspaceTransactionError(null);
-    setWorkspaceAttachableError(null);
     const transactionsRequest = fetch(
         `/api/quickbooks/transactions?startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`,
         { cache: 'no-store' },
@@ -761,15 +758,24 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
       return body as WorkspaceAttachable[];
     });
 
-    const [transactionsResult, attachablesResult] = await Promise.allSettled([transactionsRequest, attachablesRequest]);
-    if (transactionsResult.status === 'fulfilled') setWorkspaceTransactions(transactionsResult.value);
-    else setWorkspaceTransactionError(transactionsResult.reason instanceof Error ? transactionsResult.reason.message : 'Could not load QuickBooks transactions.');
-    if (attachablesResult.status === 'fulfilled') setWorkspaceAttachables(attachablesResult.value);
-    else setWorkspaceAttachableError(attachablesResult.reason instanceof Error ? attachablesResult.reason.message : 'Could not load linked QuickBooks files.');
-    setWorkspaceActivityLoading(false);
-    setWorkspaceActivityLoaded(true);
-    setWorkspaceActivityUpdatedAt(new Date().toISOString());
+    return Promise.allSettled([transactionsRequest, attachablesRequest]).then(([transactionsResult, attachablesResult]) => {
+      if (transactionsResult.status === 'fulfilled') setWorkspaceTransactions(transactionsResult.value);
+      else setWorkspaceTransactionError(transactionsResult.reason instanceof Error ? transactionsResult.reason.message : 'Could not load QuickBooks transactions.');
+      if (attachablesResult.status === 'fulfilled') setWorkspaceAttachables(attachablesResult.value);
+      else setWorkspaceAttachableError(attachablesResult.reason instanceof Error ? attachablesResult.reason.message : 'Could not load linked QuickBooks files.');
+      setWorkspaceActivityLoading(false);
+      setWorkspaceActivityLoaded(true);
+      setWorkspaceActivityUpdatedAt(new Date().toISOString());
+    });
   }, [realmId, startDate, endDate]);
+
+  const fetchWorkspaceActivity = () => {
+    if (!realmId || !startDate || !endDate) return;
+    setWorkspaceActivityLoading(true);
+    setWorkspaceTransactionError(null);
+    setWorkspaceAttachableError(null);
+    return requestWorkspaceActivity();
+  };
 
   // Initialize on mount
   useEffect(() => {
@@ -782,23 +788,29 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
         await fetchConnectionStatus();
       }
       await fetchTokenInfo();
-      if (!startDate) setStartDate('2023-01-01');
-      if (!endDate) {
-        const today = new Date();
-        today.setMinutes(today.getMinutes() - today.getTimezoneOffset());
-        setEndDate(today.toISOString().slice(0, 10));
-      }
+      setStartDate(current => current || '2023-01-01');
+      const today = localDateValue(new Date());
+      setEndDate(current => current || today);
     };
     init();
   }, [fetchConnectionStatus, fetchTokenInfo]);
 
+  const activityQueryKey = connectionStatus === 'connected' && realmId && startDate && endDate
+    ? `${realmId}:${startDate}:${endDate}`
+    : null;
+  if (activityQueryKey && workspaceActivityKey !== activityQueryKey) {
+    setWorkspaceActivityKey(activityQueryKey);
+    setWorkspaceActivityLoading(true);
+    setWorkspaceTransactionError(null);
+    setWorkspaceAttachableError(null);
+  }
+
+  const startedActivityKey = useRef<string | null>(null);
   useEffect(() => {
-    if (connectionStatus !== 'connected' || !realmId || !startDate || !endDate) return;
-    const queryKey = `${realmId}:${startDate}:${endDate}`;
-    if (workspaceActivityKey === queryKey) return;
-    setWorkspaceActivityKey(queryKey);
-    void fetchWorkspaceActivity();
-  }, [connectionStatus, realmId, startDate, endDate, workspaceActivityKey, fetchWorkspaceActivity]);
+    if (!activityQueryKey || startedActivityKey.current === activityQueryKey) return;
+    startedActivityKey.current = activityQueryKey;
+    void requestWorkspaceActivity();
+  }, [activityQueryKey, requestWorkspaceActivity]);
 
   // Handle Connect QuickBooks
   const handleConnect = () => {
