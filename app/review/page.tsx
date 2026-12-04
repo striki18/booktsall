@@ -74,22 +74,25 @@ export default function EvidenceReviewPage() {
   const [transactionResults, setTransactionResults] = useState<Record<string, SearchableTransaction[]>>({});
   const [searchedTransactionIds, setSearchedTransactionIds] = useState<Record<string, string[]>>({});
   const [searchingId, setSearchingId] = useState<string | null>(null);
-  const [evidenceItems, setEvidenceItems] = useState<EvidenceItem[]>([]);
+  const [{ items: evidenceItems, selectedId: selectedReviewItemId }, setReviewQueue] = useState<{
+    items: EvidenceItem[];
+    selectedId: string | null;
+  }>({ items: [], selectedId: null });
   const [managedDocumentIds, setManagedDocumentIds] = useState<string[] | null>(null);
   const [evidenceItemError, setEvidenceItemError] = useState<string | null>(null);
   const [evidenceItemActionId, setEvidenceItemActionId] = useState<string | null>(null);
   const [evidenceItemTransactions, setEvidenceItemTransactions] = useState<Record<string, string>>({});
   const [evidenceItemSearchOpen, setEvidenceItemSearchOpen] = useState<Record<string, boolean>>({});
   const [evidenceItemSearch, setEvidenceItemSearch] = useState<Record<string, string>>({});
-  const [selectedReviewItemId, setSelectedReviewItemId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (evidenceItems.length === 0) {
-      setSelectedReviewItemId(null);
-      return;
-    }
-    if (!selectedReviewItemId || !evidenceItems.some(item => item.id === selectedReviewItemId)) setSelectedReviewItemId(evidenceItems[0].id);
-  }, [evidenceItems, selectedReviewItemId]);
+  const setEvidenceItems = useCallback((update: EvidenceItem[] | ((current: EvidenceItem[]) => EvidenceItem[])) => {
+    setReviewQueue(current => {
+      const items = typeof update === 'function' ? update(current.items) : update;
+      const selectedId = items.some(item => item.id === current.selectedId)
+        ? current.selectedId
+        : items[0]?.id ?? null;
+      return { items, selectedId };
+    });
+  }, []);
 
   const loadRegister = useCallback(async () => {
     const cacheKey = `zevidt:review:${startDate}:${endDate}`;
@@ -139,7 +142,7 @@ export default function EvidenceReviewPage() {
     } finally {
       setLoading(false);
     }
-  }, [startDate, endDate]);
+  }, [startDate, endDate, setEvidenceItems]);
 
   async function reviewEvidenceItem(item: EvidenceItem, action: 'confirm_match' | 'approve_additional' | 'add_duplicate' | 'discard_additional' | 'discard_duplicate') {
     const selectedRegisterEntryId = evidenceItemTransactions[item.id] || item.register_entry_id || item.proposed_register_entry_id || item.duplicateOf?.register_entry_id || item.duplicateOf?.proposed_register_entry_id || '';
@@ -325,7 +328,7 @@ export default function EvidenceReviewPage() {
               {evidenceItems.map(item => {
                 const isDuplicate = item.match_status === 'duplicate';
                 const isPotential = item.match_status === 'potential';
-                return <button key={item.id} type="button" className={selectedReviewItemId === item.id ? 'isSelected' : ''} onClick={() => setSelectedReviewItemId(item.id)}>
+                return <button key={item.id} type="button" className={selectedReviewItemId === item.id ? 'isSelected' : ''} onClick={() => setReviewQueue(current => ({ ...current, selectedId: item.id }))}>
                   <span>{isDuplicate ? 'Duplicate' : isPotential ? 'Potential match' : 'Additional'}</span>
                   <strong>{item.document?.filename || 'QuickBooks attachment'}</strong>
                   <small>{item.qbo_attachment_status.replace('_', ' ')}</small>

@@ -43,7 +43,7 @@ Application review checkpoint: codex/hosted-pilot-review at 15001d2. Hosted pilo
 | Worker image | Verify Linux OCR and queue recovery independently | PASS — Linux component CI | Run 46925752083 verified Linux recognition. Run 47065841720 measured individual memory and concurrent rejection/retry. Run 47065940872 verified disposable PostgreSQL lease recovery. Hosted runner recovery remains open. |
 | Migration rollout | Apply only upload migrations 01900 and 02000 to the new development project | PASS — live sandbox | Backup checksum matched the restored archive. Both migrations committed in one verified transaction on the isolated development project. RLS, grants, trigger and the original 86 / 1 / 0 row counts passed. |
 | Vercel secrets and redirects | Configured secrets and verified HTTPS callback URLs | BLOCKED — hosted origin and callbacks | Vercel Production environment is configured with sandbox credentials and stable server keys. Deployment origin, Supabase redirects, Intuit callback and worker origin are unverified. Upload flag remains disabled. |
-| Full lint | Repository lint exits zero | FAIL — local | Firm inbox batch: 69 errors and 23 warnings, down from 71 errors and 23 warnings. |
+| Full lint | Repository lint exits zero | FAIL — local | Evidence review batch: 68 errors and 23 warnings, including 10 React errors and 58 explicit-any errors. |
 | Hosted acceptance | Browser, API, Storage, OCR and QBO sandbox workflows succeed on the deployed pilot | BLOCKED — no verified deployment | Build and sandbox component results do not establish hosted acceptance. No pilot URL or deployment ID verified. |
 
 ## Linux OCR benchmark — December 2, 2026
@@ -252,3 +252,9 @@ Chrome on localhost with controlled API responses reproduced two empty GET respo
 ### Firm inbox browser verification
 
 Before and after in Chrome against localhost with controlled API responses: initial loading, one 503 error, successful retry with an empty collection list, simulated rotation and reload preserving the replacement link. Requests: GET 503, GET 200, PATCH 200, GET 200, GET 200. One expected console 503 and no page errors. No live rotation was performed. The mount fetch uses abortable response callbacks, and UI actions still own the loading and error reset. TypeScript, build, diff check and 501 tests passed.
+
+### Evidence review selection verification (2026-12-04)
+
+- Chrome with controlled API responses, before and after: initial empty queue, refresh selects the first item, selecting the second survives an unchanged refresh, removing the second selects the first, a failed refresh retains selection, and an empty refresh clears it.
+- Both runs made six requests each for register, evidence items and managed document IDs, with one intentional register HTTP 503 and zero uncaught browser errors. No live review writes were exercised.
+- Local Vitest: 501 passed in 73 files. TypeScript, production build and diff checks passed. Full lint remains failing at 68 errors and 23 warnings.
