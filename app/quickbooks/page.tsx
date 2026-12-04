@@ -1729,30 +1729,35 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
   const [missingTransactions, setMissingTransactions] = useState<RegisterEntry[]>([]);
   const [fetchingMissing, setFetchingMissing] = useState(false);
 
-  const fetchMissingTransactions = useCallback(async () => {
-    if (!generationResult?.success || !realmId) return;
-    
-    setFetchingMissing(true);
-    try {
-      const res = await fetch(`/api/evidence/register?startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`);
-      if (res.ok) {
-        const register = await res.json();
-        const missing = register.filter((r: any) => r.hasAttachment === false && r.txnId);
-        setMissingTransactions(missing);
-      }
-    } catch (e) {
-      console.error('Failed to fetch missing transactions:', e);
-    } finally {
-      setFetchingMissing(false);
-    }
-  }, [generationResult?.success, realmId, startDate, endDate]);
+  const missingQueryKey = generationResult?.success && realmId
+    ? `${realmId}:${startDate}:${endDate}`
+    : null;
+  const [previousMissingQueryKey, setPreviousMissingQueryKey] = useState<string | null>(null);
+  if (previousMissingQueryKey !== missingQueryKey) {
+    setPreviousMissingQueryKey(missingQueryKey);
+    if (missingQueryKey) setFetchingMissing(true);
+  }
 
-  // Fetch missing transactions when generation completes
   useEffect(() => {
-    if (generationResult?.success) {
-      fetchMissingTransactions();
-    }
-  }, [fetchMissingTransactions]);
+    if (!missingQueryKey) return;
+    const controller = new AbortController();
+    void fetch(`/api/evidence/register?startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`, {
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const register = await response.json();
+        const missing = register.filter((entry: any) => entry.hasAttachment === false && entry.txnId);
+        if (!controller.signal.aborted) setMissingTransactions(missing);
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) console.error('Failed to fetch missing transactions:', error);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setFetchingMissing(false);
+      });
+    return () => controller.abort();
+  }, [missingQueryKey, startDate, endDate]);
 
   const renderMissing = () => {
 

@@ -43,7 +43,7 @@ Application review checkpoint: codex/hosted-pilot-review at 15001d2. Hosted pilo
 | Worker image | Verify Linux OCR and queue recovery independently | PASS — Linux component CI | Run 46925752083 verified Linux recognition. Run 47065841720 measured individual memory and concurrent rejection/retry. Run 47065940872 verified disposable PostgreSQL lease recovery. Hosted runner recovery remains open. |
 | Migration rollout | Apply only upload migrations 01900 and 02000 to the new development project | PASS — live sandbox | Backup checksum matched the restored archive. Both migrations committed in one verified transaction on the isolated development project. RLS, grants, trigger and the original 86 / 1 / 0 row counts passed. |
 | Vercel secrets and redirects | Configured secrets and verified HTTPS callback URLs | BLOCKED — hosted origin and callbacks | Vercel Production environment is configured with sandbox credentials and stable server keys. Deployment origin, Supabase redirects, Intuit callback and worker origin are unverified. Upload flag remains disabled. |
-| Full lint | Repository lint exits zero | FAIL — local | Activity batch: one React error and one effect-dependency warning in focused workspace lint. Full lint last run at the Documents checkpoint. |
+| Full lint | Repository lint exits zero | FAIL — local | React batch complete: full lint reported 57 errors and 17 warnings. No React Hooks diagnostics remain. |
 | Hosted acceptance | Browser, API, Storage, OCR and QBO sandbox workflows succeed on the deployed pilot | BLOCKED — no verified deployment | Build and sandbox component results do not establish hosted acceptance. No pilot URL or deployment ID verified. |
 
 ## Linux OCR benchmark — December 2, 2026
@@ -297,3 +297,8 @@ Before and after in Chrome against localhost with controlled API responses: init
 
 - Chrome before and after: initial default date range and empty results, changing the start date triggers loading, and manual refresh displays a controlled transaction HTTP 503.
 - Each run made three requests each to transactions and attachables with matching date parameters and no uncaught errors. TypeScript, production build and diff checks passed.
+
+### Post-generation missing-evidence refresh (2026-12-04)
+
+- Chrome before and after: successful package creation fetched the missing-evidence register once, failed creation made no register request, and a successful retry followed by register HTTP 503 settled without an uncaught browser error. Each run had three generation POSTs and two register GETs against controlled responses.
+- All 501 tests in 73 files, TypeScript, production build and diff checks passed. Full lint reports 57 errors and 17 warnings with zero React Hooks findings.
