@@ -268,3 +268,15 @@ describe('explicit signed financial totals', () => {
     expect(extractFieldsFromText('Total: 125.50\nTotal: -125.50').totalAmount).toBeNull();
   });
 });
+describe('regional grouping for document totals', () => {
+  it.each(['Total: INR 1,18,000.00', 'Total: Rs. 1,18,000.00', 'Total: ₹1,18,000.00', 'Total: 1,18,000.00 INR'])('parses %s', (text) => {
+    expect(extractFieldsFromText(text).totalAmount).toBe(118000);
+  });
+
+  it('rejects malformed grouping and keeps US and European amounts intact', () => {
+    expect(extractFieldsFromText('Total: INR 12,3,456.00').totalAmount).toBeNull();
+    expect(extractFieldsFromText('Total: USD 1,18,000.00').totalAmount).toBeNull();
+    expect(extractFieldsFromText('Total: USD 118,000.50').totalAmount).toBe(118000.5);
+    expect(extractFieldsFromText('Gesamtbetrag 1.234,56 EUR').totalAmount).toBe(1234.56);
+  });
+});

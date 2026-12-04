@@ -293,7 +293,7 @@ export function extractFieldsFromText(text: string): ExtractedDocumentFields {
   // Use only explicit whole-line totals and preserve the printed sign.
   const totalLabels = ['grand total', 'total amount', 'total', 'gesamtbetrag'];
   for (const label of totalLabels) {
-    const pattern = new RegExp(`^[ \\t]*${label}(?:[ \\t]*:[ \\t]*|[ \\t]+(?=[-($€£0-9]|USD\\b|EUR\\b|GBP\\b))(.+)$`, 'i');
+    const pattern = new RegExp(`^[ \\t]*${label}(?:[ \\t]*:[ \\t]*|[ \\t]+(?=[-($€£₹0-9]|INR\\b|Rs\\.?[ \\t]|USD\\b|EUR\\b|GBP\\b))(.+)$`, 'i');
     const values = lines.flatMap(line => {
       const match = line.match(pattern);
       return match ? [parseDocumentTotal(match[1])] : [];
@@ -353,13 +353,14 @@ function parseDocumentTotal(value: string): number | null {
   const text = value.trim();
   const parentheses = text.startsWith('(') && text.endsWith(')');
   const unsigned = parentheses ? text.slice(1, -1).trim() : text;
-  const match = unsigned.match(/^(-)?[ \t]*(?:(USD|EUR|GBP|[$€£])[ \t]*)?(-)?[ \t]*([0-9]+(?:[.,][0-9]+)*)(?:[ \t]+(USD|EUR|GBP|[$€£]))?$/i);
+  const match = unsigned.match(/^(-)?[ \t]*(?:(USD|EUR|GBP|INR|Rs\.?|[$€£₹])[ \t]*)?(-)?[ \t]*([0-9]+(?:[.,][0-9]+)*)(?:[ \t]+(USD|EUR|GBP|INR|Rs\.?|[$€£₹]))?$/i);
   if (!match) return null;
   const [, leadingSign, prefix, innerSign, rawAmount, suffix] = match;
   if ((leadingSign && innerSign) || (parentheses && (leadingSign || innerSign)) || (prefix && suffix)) return null;
+  const indianGrouping = /^(?:INR|Rs\.?|₹)$/i.test(prefix ?? suffix ?? '') && /^\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d{2})?$/.test(rawAmount);
   const normalized = /^\d{1,3}(?:\.\d{3})+,\d{2}$/.test(rawAmount) || /^\d+,\d{2}$/.test(rawAmount)
     ? rawAmount.replace(/\./g, '').replace(',', '.')
-    : /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(rawAmount) ? rawAmount.replace(/,/g, '') : '';
+    : indianGrouping || /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(rawAmount) ? rawAmount.replace(/,/g, '') : '';
   if (!normalized) return null;
   const amount = Number(normalized);
   if (!Number.isFinite(amount)) return null;
