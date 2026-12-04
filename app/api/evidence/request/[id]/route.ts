@@ -82,14 +82,14 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   // Parse and validate request body
-  let payload: any;
+  let payload: unknown;
   try {
     payload = await request.json();
-  } catch (e) {
+  } catch {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
   }
 
-  const { status } = payload ?? {};
+  const status = payload && typeof payload === 'object' && 'status' in payload ? payload.status : undefined;
   if (!status) {
     return NextResponse.json({ error: 'Missing status' }, { status: 400 });
   }
@@ -107,7 +107,7 @@ export async function PATCH(
     return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
   }
 
-  let authenticatedSupabase: any;
+  let authenticatedSupabase: Awaited<ReturnType<typeof requireOwnedEvidenceRequest>>['supabase'];
   try {
     ({ supabase: authenticatedSupabase } = await requireOwnedEvidenceRequest(id));
   } catch (error) {
@@ -123,7 +123,7 @@ export async function PATCH(
     .single();
   if (fetchError) {
     // If no rows, supabase returns error with code "PGRST116" (or similar). Treat as not found.
-    if ((fetchError as any).code === 'PGRST116' || (fetchError as any).details?.includes('Row not found')) {
+    if (fetchError.code === 'PGRST116' || fetchError.details?.includes('Row not found')) {
       return NextResponse.json({ error: 'Evidence request not found' }, { status: 404 });
     }
     console.error('Failed to fetch evidence request for PATCH:', fetchError);

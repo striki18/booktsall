@@ -89,14 +89,15 @@ export async function GET(request: Request) {
  */
 export async function POST(request: Request) {
   // 1. Parse JSON body
-  let payload: any;
+  let payload: unknown;
   try {
     payload = await request.json();
-  } catch (e) {
+  } catch {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
   }
 
-  const { engagement_id, plan_id } = payload ?? {};
+  const engagement_id = payload && typeof payload === 'object' && 'engagement_id' in payload ? payload.engagement_id : undefined;
+  const plan_id = payload && typeof payload === 'object' && 'plan_id' in payload ? payload.plan_id : undefined;
 
   // 2. Validate required fields
   if (!engagement_id) {
@@ -108,10 +109,10 @@ export async function POST(request: Request) {
 
   // 3. Validate UUID format (allow any version)
   const uuidRegex = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
-  if (!uuidRegex.test(engagement_id)) {
+  if (typeof engagement_id !== 'string' || !uuidRegex.test(engagement_id)) {
     return NextResponse.json({ error: 'Invalid engagement_id' }, { status: 400 });
   }
-  if (!uuidRegex.test(plan_id)) {
+  if (typeof plan_id !== 'string' || !uuidRegex.test(plan_id)) {
     return NextResponse.json({ error: 'Invalid plan_id' }, { status: 400 });
   }
 
