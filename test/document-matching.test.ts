@@ -299,3 +299,17 @@ describe('bank statement matching safety', () => {
     expect((await matchDocumentToTransactions('invoice', invoice, undefined, [transaction], 'realm-1')).status).toBe('matched');
   });
 });
+describe('historical single-party extraction', () => {
+  it('keeps an otherwise exact cached buyer name in review for a purchase', async () => {
+    const cached = { ...fields, partyProvenance: 'legacy_cache' as const };
+    const result = await matchDocumentToTransactions('cached-buyer', cached, undefined, [transaction], 'realm-1');
+    expect(result.status).toBe('multiple_candidates');
+    expect(result.transactionId).toBeNull();
+    expect(result.candidateDetails?.[0].transactionId).toBe(transaction.txnId);
+  });
+
+  it('still matches a fresh document with an explicit supplier and four agreeing signals', async () => {
+    const fresh = extractFieldsFromText('Invoice\nSupplier: Acme Supplies\nBill To: Local Business\nInvoice number: INV-123\nDate: 2026-10-01\nTotal: 125.50');
+    expect((await matchDocumentToTransactions('fresh-supplier', fresh, undefined, [transaction], 'realm-1')).status).toBe('matched');
+  });
+});

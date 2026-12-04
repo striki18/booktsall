@@ -24,6 +24,7 @@ async function extractPdfText(buffer: Buffer): Promise<string> {
 
 export interface ExtractedDocumentFields {
   vendorName: string | null;
+  partyProvenance?: 'legacy_cache';
   counterparties?: { supplier: string | null; customer: string };
   documentDate: string | null;
   totalAmount: number | null;
@@ -745,7 +746,7 @@ export async function matchDocumentToTransactions(
   }));
 
   if (
-    docFields.documentType !== 'statement' &&
+    docFields.documentType !== 'statement' && docFields.partyProvenance !== 'legacy_cache' &&
     bestMatch.confidence >= HIGH_CONFIDENCE_CANDIDATE_SCORE && highConfidenceCount === 1 &&
     bestMatch.signals.vendorMatch && bestMatch.signals.dateMatch &&
     bestMatch.signals.documentNumberMatch && bestMatch.signals.amountMatch &&

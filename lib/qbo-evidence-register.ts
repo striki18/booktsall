@@ -246,6 +246,8 @@ async function extractFieldsFromAllDocuments(documents: ExtractableRegisterDocum
       // Already extracted, use stored values
       fieldsMap.set(doc.id, {
         vendorName: doc.extracted_vendor,
+        // The cached column does not distinguish supplier from Bill To.
+        partyProvenance: 'legacy_cache',
         documentDate: doc.extracted_date,
         totalAmount: doc.extracted_amount,
         documentNumber: doc.extracted_document_number,

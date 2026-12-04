@@ -170,7 +170,7 @@ describe('register evidence association preservation', () => {
     const result = await buildQboEvidenceRegister({ realmId: 'realm-1', transactions: [...txns, { ...txns[0], txnId: null }], attachables: [{ attachableId: '1009', entityId: 'txn-B', fileName: 'wrong.pdf' }] });
     expect(result).toContainEqual(expect.objectContaining({ qboTxnId: null, registerState: 'MISSING', qboTxnAmount: 10 }));
     expect(result.find(row => row.attachableId === '1009')).toMatchObject({ registerState: 'WRONG_MATCHED', correctQboTxnId: 'txn-A' });
-    expect(matchDocumentToTransactions).toHaveBeenCalledWith(doc.id, expect.anything(), undefined, txns, 'realm-1', expect.any(Set), true);
+    expect(matchDocumentToTransactions).toHaveBeenCalledWith(doc.id, expect.objectContaining({ partyProvenance: 'legacy_cache' }), undefined, txns, 'realm-1', expect.any(Set), true);
   });
   it('keeps orphaned QBO attachables visible as review rows without inventing a transaction', async () => {
     const entries = await analyzeQboSide(
