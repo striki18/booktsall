@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { buildQboTransactionUrl } from '@/lib/qbo-links';
 import { countEvidenceRegisterStates, filterAndSortEvidenceRegister, type EvidenceRegisterSort, type EvidenceRegisterState, type EvidenceRegisterViewRow } from '@/lib/evidence-register-view';
 import { WorkspaceHeader, useWordingMode } from './icons';
@@ -391,6 +391,7 @@ export default function QuickbooksPage() {
 
   // Settings modal
   const [showSettings, setShowSettings] = useState(false);
+  const initialRegisterRealm = useRef<string | null>(null);
   const [evidenceRows, setEvidenceRows] = useState<EvidenceRegisterViewRow[]>([]);
   const [evidenceLoading, setEvidenceLoading] = useState(false);
   const [evidenceError, setEvidenceError] = useState<string | null>(null);
@@ -618,10 +619,17 @@ export default function QuickbooksPage() {
   }, [activeSection, authStatus, loadEvidenceRules]);
 
   useEffect(() => {
-    if ((activeSection === 'overview' || activeSection === 'evidence') && connectionStatus === 'connected' && realmId && evidenceRows.length === 0 && !evidenceLoading) {
+    if ((activeSection !== 'overview' && activeSection !== 'evidence') ||
+        connectionStatus !== 'connected' || !realmId || !registerStartDate || !registerEndDate ||
+        evidenceLoading || initialRegisterRealm.current === realmId) return;
+
+    // Start after the workspace has painted. Cancel if its scope changes before then.
+    const frame = window.requestAnimationFrame(() => {
+      initialRegisterRealm.current = realmId;
       void loadEvidenceRegister();
-    }
-  }, [activeSection, connectionStatus, realmId, evidenceRows.length, evidenceLoading, loadEvidenceRegister]);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeSection, connectionStatus, realmId, registerStartDate, registerEndDate, evidenceLoading, loadEvidenceRegister]);
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('settings') === 'integrations') setShowSettings(true);

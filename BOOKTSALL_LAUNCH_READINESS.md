@@ -43,7 +43,7 @@ Application review checkpoint: codex/hosted-pilot-review at 15001d2. Hosted pilo
 | Worker image | Verify Linux OCR and queue recovery independently | PASS — Linux component CI | Run 46925752083 verified Linux recognition. Run 47065841720 measured individual memory and concurrent rejection/retry. Run 47065940872 verified disposable PostgreSQL lease recovery. Hosted runner recovery remains open. |
 | Migration rollout | Apply only upload migrations 01900 and 02000 to the new development project | PASS — live sandbox | Backup checksum matched the restored archive. Both migrations committed in one verified transaction on the isolated development project. RLS, grants, trigger and the original 86 / 1 / 0 row counts passed. |
 | Vercel secrets and redirects | Configured secrets and verified HTTPS callback URLs | BLOCKED — hosted origin and callbacks | Vercel Production environment is configured with sandbox credentials and stable server keys. Deployment origin, Supabase redirects, Intuit callback and worker origin are unverified. Upload flag remains disabled. |
-| Full lint | Repository lint exits zero | FAIL — local | Firm dashboard batch: 72 errors and 23 warnings, compared with 73 errors and 23 warnings at 3e57264. |
+| Full lint | Repository lint exits zero | FAIL — local | Evidence-register batch: 71 errors and 23 warnings, down from 72 errors and 23 warnings. |
 | Hosted acceptance | Browser, API, Storage, OCR and QBO sandbox workflows succeed on the deployed pilot | BLOCKED — no verified deployment | Build and sandbox component results do not establish hosted acceptance. No pilot URL or deployment ID verified. |
 
 ## Linux OCR benchmark — December 2, 2026
@@ -242,3 +242,8 @@ Checkpoint 3224f7f passed 501 tests across 73 files, TypeScript, production buil
 ### Firm dashboard effect verification
 
 Chrome against localhost with controlled API fixtures: initial loading and empty response, refresh failure, retry success, inactive-company switch, and workspace destination. Before and after, dashboard requests were 200, 503, 200 and one company-switch POST followed. No browser page exceptions. The company switch used a fixture. 501 tests, TypeScript, production build and diff checks passed.
+
+
+### Evidence-register repeated-request regression
+
+Chrome on localhost with controlled API responses reproduced two empty GET responses and eight HTTP 503 requests during the baseline observation. The loading flag reset and empty row count let the effect start again. After the fix, both responses settled after one automatic request and the Load register button made exactly one additional request. The empty and error states were visible, there were no uncaught browser errors, and expected 503 console messages remained. Run node scripts/verify-empty-register.mjs against a local production build on port 3023 to repeat the focused test. Full suite: 501 tests across 73 files. TypeScript, build and diff checks passed. No live sandbox behavior was exercised.
