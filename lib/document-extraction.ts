@@ -290,22 +290,20 @@ export function extractFieldsFromText(text: string): ExtractedDocumentFields {
     }
   }
 
-  // Only a labeled document total is safe to use as an amount match signal.
+  // Use only explicit whole-line totals and preserve the printed sign.
   const totalLabels = ['grand total', 'total amount', 'total', 'gesamtbetrag'];
   for (const label of totalLabels) {
-    const pattern = new RegExp(`(?:^|[\\r\\n])[ \\t]*${label}(?:[ \\t]*:[ \\t]*|[ \\t]+)(?:USD[ \\t]+|EUR[ \\t]+|GBP[ \\t]+|[$€£][ \\t]*)?([0-9]+(?:[.,][0-9]+)*)(?=[ \\t\\r\\n]|$)`, 'gi');
-    const matches = Array.from(text.matchAll(pattern));
-    if (matches.length === 0) continue;
-    const amounts = new Set(matches.map(([, rawAmount]) => {
-      const normalized = /^\d{1,3}(?:\.\d{3})+,\d{2}$/.test(rawAmount) || /^\d+,\d{2}$/.test(rawAmount)
-        ? rawAmount.replace(/\./g, '').replace(',', '.')
-        : /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(rawAmount) ? rawAmount.replace(/,/g, '') : '';
-      return normalized ? Number(normalized) : NaN;
-    }));
-    const [amount] = amounts;
-    if (amounts.size === 1 && Number.isFinite(amount)) result.totalAmount = amount;
+    const pattern = new RegExp(`^[ \\t]*${label}(?:[ \\t]*:[ \\t]*|[ \\t]+(?=[-($€£0-9]|USD\\b|EUR\\b|GBP\\b))(.+)$`, 'i');
+    const values = lines.flatMap(line => {
+      const match = line.match(pattern);
+      return match ? [parseDocumentTotal(match[1])] : [];
+    });
+    if (!values.length) continue;
+    const amounts = new Set(values);
+    if (amounts.size === 1 && values[0] !== null) result.totalAmount = values[0];
     break;
   }
+
 
   // Document/Invoice number patterns
   const docNumberPatterns = [
@@ -350,6 +348,24 @@ export function extractFieldsFromText(text: string): ExtractedDocumentFields {
 
   return result;
 }
+
+function parseDocumentTotal(value: string): number | null {
+  const text = value.trim();
+  const parentheses = text.startsWith('(') && text.endsWith(')');
+  const unsigned = parentheses ? text.slice(1, -1).trim() : text;
+  const match = unsigned.match(/^(-)?[ \t]*(?:(USD|EUR|GBP|[$€£])[ \t]*)?(-)?[ \t]*([0-9]+(?:[.,][0-9]+)*)(?:[ \t]+(USD|EUR|GBP|[$€£]))?$/i);
+  if (!match) return null;
+  const [, leadingSign, prefix, innerSign, rawAmount, suffix] = match;
+  if ((leadingSign && innerSign) || (parentheses && (leadingSign || innerSign)) || (prefix && suffix)) return null;
+  const normalized = /^\d{1,3}(?:\.\d{3})+,\d{2}$/.test(rawAmount) || /^\d+,\d{2}$/.test(rawAmount)
+    ? rawAmount.replace(/\./g, '').replace(',', '.')
+    : /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(rawAmount) ? rawAmount.replace(/,/g, '') : '';
+  if (!normalized) return null;
+  const amount = Number(normalized);
+  if (!Number.isFinite(amount)) return null;
+  return parentheses || leadingSign || innerSign ? -amount : amount;
+}
+
 
 /**
  * Normalize date string to YYYY-MM-DD format

@@ -257,3 +257,14 @@ describe('document counterparty direction', () => {
     expect(incoming.status).not.toBe('matched');
   });
 });
+describe('explicit signed financial totals', () => {
+  it.each(['Credit Note\nTotal: -$125.50', 'Refund Receipt\nTotal: ($125.50)', 'Credit Memo\nTotal: USD -125.50'])('preserves the sign in %s', (text) => {
+    expect(extractFieldsFromText(text).totalAmount).toBe(-125.5);
+  });
+
+  it('does not invent a negative sign, accept mismatched parentheses or net conflicting totals', () => {
+    expect(extractFieldsFromText('Credit Note\nTotal: 125.50').totalAmount).toBe(125.5);
+    expect(extractFieldsFromText('Refund Receipt\nTotal: (125.50').totalAmount).toBeNull();
+    expect(extractFieldsFromText('Total: 125.50\nTotal: -125.50').totalAmount).toBeNull();
+  });
+});
