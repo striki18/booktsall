@@ -316,16 +316,29 @@ export async function verifyZip(
   result.packageManifestPresent = packageManifestFound;
   if (packageManifestFound) {
     try {
-      const manifest = JSON.parse(await extractZipFile(zipPath, 'package_manifest.json'));
-      if (manifest?.schemaVersion !== 1 || !Array.isArray(manifest.includedFiles) || !Array.isArray(manifest.failedFiles)) {
+      const manifest: unknown = JSON.parse(await extractZipFile(zipPath, 'package_manifest.json'));
+      if (!manifest || typeof manifest !== 'object' ||
+          !('schemaVersion' in manifest) || manifest.schemaVersion !== 1 ||
+          !('includedFiles' in manifest) || !Array.isArray(manifest.includedFiles) ||
+          !('failedFiles' in manifest) || !Array.isArray(manifest.failedFiles)) {
         throw new Error('Package manifest schema is invalid');
       }
+      const entries: unknown[] = manifest.includedFiles;
+      const includedFiles = entries.map((file) => {
+        if (!file || typeof file !== 'object' ||
+            !('path' in file) || typeof file.path !== 'string' ||
+            !('size' in file) || typeof file.size !== 'number' ||
+            !('sha256' in file) || typeof file.sha256 !== 'string') {
+          throw new Error('Package manifest file record is invalid');
+        }
+        return { path: file.path, size: file.size, sha256: file.sha256 };
+      });
       result.manifestReadable = true;
       const foundNames = new Set(contents.map((entry) => entry.name));
-      result.manifestFilesPresent = manifest.includedFiles.every((file: any) => typeof file.path === 'string' && foundNames.has(file.path));
+      result.manifestFilesPresent = includedFiles.every((file) => foundNames.has(file.path));
       if (!result.manifestFilesPresent) result.errors.push('One or more manifest evidence files are missing from ZIP');
       result.manifestHashesValid = true;
-      for (const file of manifest.includedFiles) {
+      for (const file of includedFiles) {
         const bytes = await extractZipFileBuffer(zipPath, file.path);
         if (bytes.length !== file.size || createHash('sha256').update(bytes).digest('hex') !== file.sha256) {
           result.manifestHashesValid = false;
@@ -333,11 +346,12 @@ export async function verifyZip(
         }
       }
       const expectedStatus = manifest.failedFiles.length > 0 ? 'partial' : 'complete';
-      if (manifest.status !== expectedStatus || manifest.expectedAttachmentCount !== manifest.includedFiles.length + manifest.failedFiles.length) {
+      if (!('status' in manifest) || manifest.status !== expectedStatus ||
+          !('expectedAttachmentCount' in manifest) || manifest.expectedAttachmentCount !== includedFiles.length + manifest.failedFiles.length) {
         result.manifestReadable = false;
         result.errors.push('Package manifest status or attachment count is inconsistent');
       }
-      const listedPaths = new Set(manifest.includedFiles.map((file: any) => file.path));
+      const listedPaths = new Set(includedFiles.map((file) => file.path));
       if (attachmentFiles.some((file) => !listedPaths.has(file.name))) {
         result.manifestFilesPresent = false;
         result.errors.push('ZIP contains evidence attachments absent from package manifest');

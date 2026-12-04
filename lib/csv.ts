@@ -1,4 +1,24 @@
 import { buildQboTransactionUrl } from './qbo-links';
+import type { FieldComparisonDetail } from './document-extraction';
+import type { EvidenceReviewDecision } from './evidence-review';
+import type { RegisterEntry } from './qbo-evidence-register';
+
+type RegisterCsvEntry = Partial<Omit<RegisterEntry, 'reviewDecision' | 'reviewHistory' | 'matchFieldDetails' | 'qboTxnId' | 'registerState' | 'reviewCandidateTxnIds'>> & {
+  qboTxnId?: string | number | null;
+  registerState?: string;
+  date?: string | null;
+  txnType?: string | null;
+  docNumber?: string | null;
+  vendor?: string | null;
+  amount?: number | null;
+  fileName?: string | null;
+  reviewDecision?: Partial<EvidenceReviewDecision> | null;
+  reviewHistory?: ReadonlyArray<Partial<EvidenceReviewDecision>> | null;
+  matchFieldDetails?: ReadonlyArray<{
+    transactionId: string | null;
+    fieldComparisons?: ReadonlyArray<Pick<FieldComparisonDetail, 'fieldName' | 'match'> & Partial<FieldComparisonDetail>>;
+  }> | null;
+};
 
 /**
  * CSV generation utilities for Phase 6.
@@ -32,7 +52,7 @@ export function escapeCsvValue(value: unknown): string {
  * Generate CSV string from array of objects with specified column order.
  */
 export function generateCsv(
-  records: any[],
+  records: ReadonlyArray<Record<string, unknown>>,
   columns: { key: string; header: string }[]
 ): string {
   // Build header row
@@ -51,7 +71,7 @@ export function generateCsv(
  * Required columns: Date, Transaction Type, Doc Number, Vendor/Customer, Amount, Attachment Filename, Attachable ID, Status
  * Status uses the 4 canonical states: MATCHED, MISSING, REVIEW_REQUIRED, WRONG_MATCHED
  */
-export function generateEvidenceRegisterCsv(registerEntries: any[]): string {
+export function generateEvidenceRegisterCsv(registerEntries: readonly RegisterCsvEntry[]): string {
   const columns = [
     { key: 'date', header: 'Date' },
     { key: 'txnType', header: 'Transaction Type' },
@@ -101,8 +121,8 @@ export function generateEvidenceRegisterCsv(registerEntries: any[]): string {
     qboAttachmentStatus: entry.qboAttachmentStatus ?? '',
     qboLink: buildQboTransactionUrl(entry.qboTxnType ?? entry.txnType ?? null, String(entry.qboTxnId ?? entry.attachedQboTxnId ?? '')) ?? '',
     matchProof: (Array.isArray(entry.matchFieldDetails) ? entry.matchFieldDetails : [])
-      .filter((candidate: { transactionId?: string }) => String(candidate?.transactionId ?? '') === String(entry.qboTxnId ?? entry.correctQboTxnId ?? ''))
-      .flatMap((candidate: { fieldComparisons?: Array<{ fieldName: string; match: boolean }> }) => candidate.fieldComparisons ?? [])
+      .filter((candidate: { transactionId?: string | null }) => String(candidate?.transactionId ?? '') === String(entry.qboTxnId ?? entry.correctQboTxnId ?? ''))
+      .flatMap((candidate: { fieldComparisons?: ReadonlyArray<{ fieldName: string; match: boolean }> }) => candidate.fieldComparisons ?? [])
       .filter((field: { fieldName: string; match: boolean }) => ['vendorName', 'totalAmount', 'documentDate', 'documentNumber'].includes(field.fieldName) && typeof field.match === 'boolean')
       .map((field: { fieldName: string; match: boolean }) => `${field.fieldName}: ${field.match ? 'agrees' : 'differs or unavailable'}`)
       .join(' | '),
@@ -117,7 +137,7 @@ export function generateEvidenceRegisterCsv(registerEntries: any[]): string {
  * Generate Missing Documents CSV from register entries with MISSING state.
  * Required columns: Date, Transaction Type, Doc Number, Vendor/Customer, Amount, Missing Since
  */
-export function generateMissingReportCsv(registerEntries: any[]): string {
+export function generateMissingReportCsv(registerEntries: readonly RegisterCsvEntry[]): string {
   const columns = [
     { key: 'date', header: 'Date' },
     { key: 'txnType', header: 'Transaction Type' },

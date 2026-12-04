@@ -87,7 +87,7 @@ export async function POST(request: Request) {
   }
 }
 
-function summarizeRegister(entries: any[]) {
+function summarizeRegister(entries: ReadonlyArray<{ registerState: string }>) {
   const summary: Record<string, number> = {
     MATCHED: 0,
     WRONG_MATCHED: 0,
