@@ -31,7 +31,7 @@ import {
   downloadDocument,
   getClaimedTransactionIds,
 } from './document-extraction';
-import { downloadAttachableBytes, getAttachables, normalizeAttachables, getTransactions, normalizeTransactionList } from './quickbooks';
+import { downloadAttachableBytes, getAttachables, normalizeAttachables, getTransactions, normalizeTransactionList, type NormalizedAttachable } from './quickbooks';
 import { createHash } from 'node:crypto';
 import { applyEvidenceReviewDecisions, attachPersistedRegisterIds, type EvidenceReviewDecision, type EffectiveRegisterEntry } from './evidence-review';
 
@@ -83,13 +83,42 @@ export interface RegisterEntry {
   qboAttachmentStatus?: 'not_requested' | 'pending' | 'uploaded' | 'verified' | 'failed' | 'unknown';
 }
 
+type RegisterAttachment = Partial<NormalizedAttachable>;
+
+interface RegisterDocument {
+  id: string;
+  filename?: string | null;
+  file_size?: number | null;
+  matched_transaction_id?: string | null;
+  verified_qbo_attachable_ids?: string[];
+}
+
+interface ExtractableRegisterDocument extends RegisterDocument {
+  extracted_vendor: string | null;
+  extracted_amount: number | null;
+  extracted_date: string | null;
+  extracted_document_number: string | null;
+  extracted_type: ExtractedDocumentFields['documentType'];
+  storage_path: string;
+  content_type: string;
+}
+
+interface AttachmentIdentityRow {
+  inbox_document_id: string | null;
+  qbo_attachable_id: string | null;
+  qbo_attachment_status: string;
+  content_sha256: string | null;
+  evidence_role: string;
+  review_status: string;
+}
+
 export interface BuildRegisterOptions {
   realmId: string;
   collectionRequestId?: string;
   startDate?: string;
   endDate?: string;
   transactions?: QBOTransaction[];
-  attachables?: any[];
+  attachables?: RegisterAttachment[];
 }
 
 /**
@@ -193,7 +222,7 @@ async function fetchQboAttachables(realmId: string) {
 /**
  * Fetch all inbox documents for a realm
  */
-async function fetchInboxDocuments(realmId: string) {
+async function fetchInboxDocuments(realmId: string): Promise<ExtractableRegisterDocument[]> {
   const { data, error } = await supabaseAdmin
     .from('inbox_documents')
     .select('*')
@@ -207,7 +236,7 @@ async function fetchInboxDocuments(realmId: string) {
 /**
  * Extract fields from all documents
  */
-async function extractFieldsFromAllDocuments(documents: any[]): Promise<Map<string, ExtractedDocumentFields>> {
+async function extractFieldsFromAllDocuments(documents: ExtractableRegisterDocument[]): Promise<Map<string, ExtractedDocumentFields>> {
   const fieldsMap = new Map<string, ExtractedDocumentFields>();
 
   for (const doc of documents) {
@@ -250,7 +279,7 @@ async function extractFieldsFromAllDocuments(documents: any[]): Promise<Map<stri
  * This avoids duplicate downloading/extraction/matching work.
  */
 async function matchAllDocumentsToAllTransactions(
-  documents: any[],
+  documents: RegisterDocument[],
   documentFields: Map<string, ExtractedDocumentFields>,
   transactions: QBOTransaction[],
   collectionRequestId: string | undefined,
@@ -289,8 +318,8 @@ async function matchAllDocumentsToAllTransactions(
  */
 export async function analyzeQboSide(
   transactions: QBOTransaction[],
-  attachables: any[],
-  inboxDocuments: any[],
+  attachables: RegisterAttachment[],
+  inboxDocuments: RegisterDocument[],
   documentFields: Map<string, ExtractedDocumentFields>,
   allMatchResults: Map<string, MatchResult>,
   collectionRequestId: string | undefined,
@@ -299,7 +328,7 @@ export async function analyzeQboSide(
   const entries: RegisterEntry[] = [];
 
   // Group attachables by entityId (transaction they're attached to)
-  const attachablesByTxn = new Map<string, any[]>();
+  const attachablesByTxn = new Map<string, RegisterAttachment[]>();
   for (const att of attachables) {
     if (att.entityId) {
       const existing = attachablesByTxn.get(att.entityId) || [];
@@ -503,7 +532,7 @@ export async function analyzeQboSide(
  * Restored from historical implementation (commit 0d50c24) adapted to 4-state model
  */
 function analyzeDocumentSide(
-  inboxDocuments: any[],
+  inboxDocuments: RegisterDocument[],
   documentFields: Map<string, ExtractedDocumentFields>,
   allMatchResults: Map<string, MatchResult>,
   transactions: QBOTransaction[],
@@ -709,17 +738,17 @@ function createRegisterEntry(entry: RegisterEntry): RegisterEntry {
  * Find inbox document that corresponds to a QBO attachable
  * Match by filename or other metadata
  */
-export function findInboxDocumentForAttachable(attachable: any, inboxDocuments: any[]): any | null {
+export function findInboxDocumentForAttachable(attachable: RegisterAttachment, inboxDocuments: RegisterDocument[]): RegisterDocument | null {
   if (!attachable?.attachableId) return null;
   const candidates = inboxDocuments.filter((doc) => doc.verified_qbo_attachable_ids?.includes(String(attachable.attachableId)));
   return candidates.length === 1 ? candidates[0] : null;
 }
 
 /** Establish file identity independently of its current QBO transaction link. */
-export async function bindQboAttachmentIdentities(realmId: string, attachables: any[], documents: any[]): Promise<void> {
+export async function bindQboAttachmentIdentities(realmId: string, attachables: RegisterAttachment[], documents: RegisterDocument[]): Promise<void> {
   for (const document of documents) document.verified_qbo_attachable_ids = [];
   if (!attachables.length || !documents.length) return;
-  const items: any[] = [];
+  const items: AttachmentIdentityRow[] = [];
   for (let offset = 0; ; offset += 500) {
     const { data, error } = await supabaseAdmin.from('qbo_evidence_items')
       .select('inbox_document_id, qbo_attachable_id, qbo_attachment_status, content_sha256, evidence_role, review_status')
@@ -735,14 +764,14 @@ export async function bindQboAttachmentIdentities(realmId: string, attachables: 
     if (!id || seen.has(id)) continue;
     seen.add(id);
     const recorded = items.filter(item => String(item.qbo_attachable_id ?? '') === id &&
-      item.qbo_attachment_status === 'verified' && active.has(item.inbox_document_id));
+      item.qbo_attachment_status === 'verified' && item.inbox_document_id !== null && active.has(item.inbox_document_id));
     let identity = recorded.length === 1 ? recorded[0] : null;
     if (!identity && Number(attachment.fileSize) > 0 && Number(attachment.fileSize) <= 20 * 1024 * 1024) {
       try {
         const { bytes } = await downloadAttachableBytes(id, realmId);
         const hash = createHash('sha256').update(bytes).digest('hex');
         const sameBytes = items.filter(item => item.content_sha256 === hash &&
-          item.review_status !== 'discarded' && active.has(item.inbox_document_id));
+          item.review_status !== 'discarded' && item.inbox_document_id !== null && active.has(item.inbox_document_id));
         const primary = sameBytes.filter(item => item.evidence_role === 'primary');
         identity = primary.length === 1 ? primary[0] : sameBytes.length === 1 ? sameBytes[0] : null;
       } catch {
@@ -750,7 +779,7 @@ export async function bindQboAttachmentIdentities(realmId: string, attachables: 
         continue;
       }
     }
-    if (identity) active.get(identity.inbox_document_id).verified_qbo_attachable_ids.push(id);
+    if (identity?.inbox_document_id != null) active.get(identity.inbox_document_id)?.verified_qbo_attachable_ids?.push(id);
   }
 }
 
@@ -876,7 +905,7 @@ function buildRegisterPayload(entry: RegisterEntry, realmId: string) {
  * Uses select-then-update/insert since no unique constraint covers this shape
  */
 async function upsertDocumentSideEntry(
-  payload: any,
+  payload: ReturnType<typeof buildRegisterPayload>,
   matchedDocumentId: string,
   realmId: string
 ): Promise<void> {
@@ -920,7 +949,7 @@ async function upsertDocumentSideEntry(
  * Uses select-then-update/insert since no unique constraint covers this shape
  */
 async function upsertAttachableSideEntry(
-  payload: any,
+  payload: ReturnType<typeof buildRegisterPayload>,
   attachableId: string,
   realmId: string
 ): Promise<void> {

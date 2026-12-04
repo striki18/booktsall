@@ -331,3 +331,8 @@ Before and after in Chrome against localhost with controlled API responses: init
 - Validate QuickBooks JSON object shapes at the transaction identity, attachment listing and upload-response boundaries. Preserve pagination, all attachment references, exact transaction identity and the one-shot upload policy.
 - Thirty focused tests passed, including new identity and multi-reference fixtures. Full suite: 504 tests across 73 files. TypeScript, production build and diff checks passed. Chrome token status, activity and generation fixtures passed again. No Intuit requests were made during verification.
 - Full lint still fails with 30 errors and 15 warnings, including zero React Hooks findings. Remaining runtime typing precedes test mock and warning cleanup.
+
+### Runtime typing: matching and persisted register projections (2026-12-04)
+
+- Typed inbox documents, attachment metadata, verified file identity records and register upsert payloads. Kept SHA-256 identity checks and matching decisions intact.
+- TypeScript and diff checks passed, along with 66 focused tests covering matching, register conflicts, persistence and authorization.
