@@ -89,20 +89,20 @@ BLOCKED — reconciliation pending means this row still needs source and runtime
 | MATCH-2 No extracted amount still auto-matches | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | MATCH-3 Substring invoice numbers earn points | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | MATCH-4 Auto-match threshold is 90, your design says 99 | PASS — local rule verification \| lib/document-extraction.ts, score and matchDocumentToTransactions. All four mandatory signals total 100. 90 is also used to detect competing candidates. Approved product requirements do not specify 99. |
-| MATCH-5 Receipts with no invoice number can never auto-match | OPEN — source inspection. Generic Reference labels are recognized, but receipt-specific number labels are missing from the explicit reference patterns. Receipt matching with a genuine reference needs dedicated regression coverage. |
+| MATCH-5 Receipt identity | PASS — local extraction for explicit Receipt No, Receipt # and Receipt reference. Missing or conflicting identifiers still cannot satisfy the exact document reference signal. |
 | MATCH-6 Vendor comparison too literal | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | MATCH-7 No per-vendor alias memory | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | EXT-1 Total without a colon is found only if it is the last text | PASS — local fixture. Total 108.25 without a colon is captured before trailing text. |
 | EXT-2 `Balance 0.00` becomes the total | PASS — local fixture. Total 48.00 takes precedence over a trailing zero balance. |
 | EXT-3 European format `1.234,56` fails | PASS — local fixture. Labeled European total 1.234,56 parses to 1234.56. |
-| EXT-4 Vendor picked wrongly | PARTIAL — local fixtures cover merchant extraction and matching an outgoing invoice to its Bill to customer. Source uses a shared party label pattern. A mixed supplier/customer layout direction matrix is unverified. |
+| EXT-4 Counterparty direction | PASS — local fresh-extraction tests for supplier versus Bill To, including retained outgoing invoice matching. Previously stored single-party fields have no separate buyer/supplier values. |
 | EXT-5 Ambiguous dates never flagged | PASS — local regression \| lib/document-extraction.ts, extractFieldsFromText and normalizeDate. Ambiguous or invalid date is absent. Explicit invoice date takes precedence over a due date. Tests cover locale ambiguity, leap days, invalid dates and no automatic match. |
 | EXT-6 No accuracy measurement | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | SEC-8 CSV protection corrupts negative amounts | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | SEC-9 Browser CSV export has no formula protection | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | SEC-10 No security headers | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | SEC-11 Service-role client everywhere | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
-| SEC-12 Sensitive data in logs | PARTIAL — local mocked TransactionList regression confirms vendor, transaction ID and reference sentinels are omitted from console.log. Other routes and hosted logs remain unverified. |
+| SEC-12 Sensitive data in logs | PASS — local redaction regressions for QuickBooks and token status. Application log call sites now use fixed messages or safe status/count metadata. Hosted logging remains unverified. |
 | SEC-13 Dependency vulnerabilities | FAIL — dependency audit \| npm audit --omit=dev reported three moderate findings in archiver, minimatch and readdir-glob. Resolve and verify ZIP compatibility. |
 | SEC-14 localhost fallback for public links | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
 | SEC-15 Single-tenant guard + metadata race | BLOCKED — reconciliation pending. Verify current source, expected behavior and applicable runtime path. |
@@ -362,3 +362,14 @@ Before and after in Chrome against localhost with controlled API responses: init
 - Controlled Chrome verification passed: generation, HTTP 503, loading, Retry, correct signed amount and date, matched and cross-realm exclusion, selection, collection request payload, Refresh and an empty result. No live collection request or package was created.
 - Actual NEW Supabase sandbox register data returned HTTP 200. Chrome rendered and selected 97 distinct missing transactions from 222 persisted sandbox rows, including an input set with 44 matched rows, using the canonical projection. Fresh QuickBooks-backed register retrieval remains blocked because the approved sandbox token metadata returned HTTP 200 and showed an expired token. No OAuth refresh was performed.
 - Full Vitest passed 507 tests in 74 files. TypeScript, production build, zero-warning ESLint and Git diff checks passed.
+
+### Extraction and sensitive logging remediation (2026-12-05)
+
+- QuickBooks CompanyInfo and Invoice error fixtures originally leaked a synthetic response sentinel. The token-status route likewise leaked a synthetic exception sentinel. The same negative tests pass after redaction, with status and authorization behavior retained. The pipeline and identified application error paths omit raw exception details, private identifiers and signed Storage responses.
+- Receipt No, Receipt # and Receipt reference now populate the document ID when explicitly labeled. Conflicting receipt IDs, unrelated payment IDs and missing references remain unsafe for exact matching.
+- Fresh extraction distinguishes supplier from Bill To. Purchase-side matching uses the supplier and sales-side matching uses the customer when both roles are available. A buyer-only document no longer satisfies the vendor signal for a purchase. Cached historical extraction still contains only its legacy single party; direction-aware matching is verified on fresh extraction, not on retroactively rewritten rows.
+- Explicit minus signs and accounting parentheses preserve signed credit and refund totals. No negative sign is inferred from a title. Conflicting totals and invalid parentheses remain unavailable. Explicit INR, Rs. and rupee-sign amounts support validated lakh/crore grouping; US and European grouping regressions passed. Parsing does not establish a currency conversion.
+- Recognized bank/account statements take precedence over invoice or receipt references inside them. Aggregate statement totals are excluded and statement records cannot auto-match even when their cached fields agree.
+- Fresh live QuickBooks verification remains BLOCKED. The last read-only token metadata check returned HTTP 200 for the expected realm and showed the token expired. No refresh or QuickBooks write was performed.
+
+Verification: 528 tests across 74 files passed. TypeScript, production build, ESLint with zero warnings allowed, and Git diff checks exited 0. Controlled Chrome passed statement review display and the package-to-missing-documents path including HTTP 503, retry, signed amount display, selection and empty refresh. Browser requests used fixtures. The regression suite exercised actual extraction and matching locally.
