@@ -290,9 +290,13 @@ export function extractFieldsFromText(text: string): ExtractedDocumentFields {
     }
   }
 
+  // Statement totals aggregate activity and cannot support a single transaction.
+  const statementHeading = /^[ \t]*(?:bank statement|account statement|statement of account)(?:[ \t]*:[^\r\n]*)?[ \t]*$/im;
+  const isStatement = statementHeading.test(text);
+
   // Use only explicit whole-line totals and preserve the printed sign.
   const totalLabels = ['grand total', 'total amount', 'total', 'gesamtbetrag'];
-  for (const label of totalLabels) {
+  for (const label of isStatement ? [] : totalLabels) {
     const pattern = new RegExp(`^[ \\t]*${label}(?:[ \\t]*:[ \\t]*|[ \\t]+(?=[-($€£₹0-9]|INR\\b|Rs\\.?[ \\t]|USD\\b|EUR\\b|GBP\\b))(.+)$`, 'i');
     const values = lines.flatMap(line => {
       const match = line.match(pattern);
@@ -331,6 +335,7 @@ export function extractFieldsFromText(text: string): ExtractedDocumentFields {
 
   // Document type detection
   const typePatterns = [
+    { pattern: statementHeading, type: 'statement' },
     { pattern: /invoice/i, type: 'invoice' },
     { pattern: /bill/i, type: 'bill' },
     { pattern: /receipt/i, type: 'receipt' },
@@ -740,6 +745,7 @@ export async function matchDocumentToTransactions(
   }));
 
   if (
+    docFields.documentType !== 'statement' &&
     bestMatch.confidence >= HIGH_CONFIDENCE_CANDIDATE_SCORE && highConfidenceCount === 1 &&
     bestMatch.signals.vendorMatch && bestMatch.signals.dateMatch &&
     bestMatch.signals.documentNumberMatch && bestMatch.signals.amountMatch &&

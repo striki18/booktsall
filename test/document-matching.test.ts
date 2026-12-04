@@ -280,3 +280,22 @@ describe('regional grouping for document totals', () => {
     expect(extractFieldsFromText('Gesamtbetrag 1.234,56 EUR').totalAmount).toBe(1234.56);
   });
 });
+describe('bank statement matching safety', () => {
+  it('classifies a bank statement even when it contains invoice and receipt references', () => {
+    const statement = extractFieldsFromText('Bank Statement\nAcme Supplies\nInvoice number: INV-123\nDate: 2026-10-01\nTotal: 125.50\nClosing Balance: 125.50');
+    expect(statement.documentType).toBe('statement');
+    expect(statement.totalAmount).toBeNull();
+  });
+
+  it('keeps a stored statement out of automatic matching even when all fields agree', async () => {
+    const result = await matchDocumentToTransactions('bank-statement', { ...fields, documentType: 'statement' }, undefined, [transaction], 'realm-1');
+    expect(result.status).not.toBe('matched');
+    expect(result.transactionId).toBeNull();
+  });
+
+  it('keeps ordinary invoices matchable when they mention a statement in a footer', async () => {
+    const invoice = extractFieldsFromText('Invoice\nVendor: Acme Supplies\nInvoice number: INV-123\nDate: 2026-10-01\nTotal: 125.50\nSee your bank statement for settlement');
+    expect(invoice.documentType).toBe('invoice');
+    expect((await matchDocumentToTransactions('invoice', invoice, undefined, [transaction], 'realm-1')).status).toBe('matched');
+  });
+});
