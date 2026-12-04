@@ -388,3 +388,10 @@ Verification: 528 tests across 74 files passed. TypeScript, production build, ES
 | Fresh QuickBooks | Expected sandbox token expiry check was HTTP 200 with expiry not in the future. Fresh QuickBooks and attachment verification remain blocked. No refresh or QuickBooks write was performed. |
 
 Full Vitest passed 540 tests in 75 files. TypeScript, production build, zero-warning ESLint and Git diff checks passed. All external operations for this checkpoint were read-only and targeted only the NEW project.
+
+### Corrected OCR comparison on native Linux — December 5, 2026
+
+- Baseline [run 47418494325](https://github.com/striki18/booktsall/actions/runs/47418494325) started from d3631ce on the isolated OCR branch. Its Tesseract runs on native x64 and ARM64 each found eight unsafe automatic matches in the original credit-note category. The held-out 36-document set had zero unsafe matches on Tesseract on both runners.
+- Targeted local tests reproduced credit notes and refund receipts matching ordinary bills solely because their signed totals and other fields agreed. The correction requires a compatible QuickBooks credit or refund entity before an automatic match, preserves review suggestions, and leaves OCR defaults unchanged. TypeScript, zero-warning ESLint and all 542 tests passed locally.
+- Full-stack native ARM64 build failed because no PaddlePaddle 3.3.0 wheel was available for the image environment. The pinned full stack did not execute on ARM64. No downgrade was made.
+- The [corrected rerun 47419284771](https://github.com/striki18/booktsall/actions/runs/47419284771) evaluates unchanged source fixtures plus independent synthetic layouts and gathers native runtime resource counters. Infra used standard public GitHub-hosted Ubuntu runners and synthetic data only.
