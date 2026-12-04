@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../lib/supabase-admin', () => ({ supabaseAdmin: { from: vi.fn() } }));
 
-import { getAccessToken, getTransactionById, getTransactions, normalizeAttachables, storeToken } from '../lib/quickbooks';
+import { getCompanyInfo, getTransactionReport, getAccessToken, getTransactionById, getTransactions, normalizeAttachables, storeToken } from '../lib/quickbooks';
 
 beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', '');
@@ -13,6 +13,24 @@ beforeEach(() => {
 });
 
 describe('QuickBooks transaction log privacy', () => {
+  it.each([
+    ['CompanyInfo', (realmId: string) => getCompanyInfo(realmId)],
+    ['Invoice query', (realmId: string) => getTransactionReport('2026-11-01', '2026-11-30', realmId)],
+  ] as const)('reports %s errors without logging the upstream body', async (operation, run) => {
+    const realmId = 'privacy-failure-realm';
+    await storeToken({ access_token: 'fixture-access', refresh_token: 'fixture-refresh', expires_at: new Date(Date.now() + 3600000).toISOString() }, realmId);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.mocked(fetch).mockResolvedValue(new Response('PRIVATE_UPSTREAM_SENTINEL', { status: 400 }));
+    try {
+      await expect(run(realmId)).rejects.toThrow(operation);
+      expect(log).toHaveBeenCalled();
+      expect(log.mock.calls.flat().join(' ')).not.toContain('PRIVATE_UPSTREAM_SENTINEL');
+      expect(log.mock.calls.flat()).toContain(400);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it('does not log raw vendor or transaction values', async () => {
     const realmId = 'realm-test';
     const sentinel = 'PRIVATE_VENDOR_SENTINEL';

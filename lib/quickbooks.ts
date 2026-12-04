@@ -126,8 +126,7 @@ export async function refreshAccessToken(refreshToken: string, realmId: string) 
       });
 
       if (!res.ok) {
-        const errBody = await res.text();
-        throw quickBooksHttpError(`Failed to refresh QuickBooks token: ${res.status} ${errBody}`, res.status);
+        throw quickBooksHttpError(`Failed to refresh QuickBooks token: ${res.status}`, res.status);
       }
 
       const data = await res.json();
@@ -286,8 +285,7 @@ export async function getCompanyInfo(requestedRealmId?: string) {
 
   console.log('  QuickBooks response status:', res.status);
   if (!res.ok) {
-    const errBody = await res.text();
-    console.error('Failed to fetch CompanyInfo:', res.status, errBody);
+    console.error('Failed to fetch CompanyInfo:', res.status);
     throw new Error('Failed to fetch CompanyInfo');
   }
   return await res.json();
@@ -318,8 +316,7 @@ export async function getTransactionReport(startDate: string, endDate: string, r
   });
   console.log('  Invoice query response status:', res.status);
   if (!res.ok) {
-    const errBody = await res.text();
-    console.error('Failed to fetch Invoice query:', res.status, errBody);
+    console.error('Failed to fetch Invoice query:', res.status);
     throw new Error('Failed to fetch Invoice query');
   }
   return await res.json();

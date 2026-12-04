@@ -142,7 +142,7 @@ export async function POST(request: NextRequest) {
 
       if (!result.success) {
         // Pipeline failure - return structured 5xx response
-        console.error('Pipeline failure:', result.error);
+        console.error('Package pipeline failed');
         return NextResponse.json(
           {
             success: false,
@@ -170,8 +170,8 @@ export async function POST(request: NextRequest) {
           status: result.completionStatus ?? (result.stats.failedDownloadCount > 0 ? 'partial' : 'complete'),
           stats: result.stats,
         });
-      } catch (error) {
-        console.error('Generated package persistence failed:', error instanceof Error ? error.message : 'Unknown error');
+      } catch {
+        console.error('Generated package persistence failed');
         return NextResponse.json({ success: false, error: { stage: 'Package Persistence', reason: 'Generated package could not be stored' }, stats: result.stats }, { status: 500 });
       }
       // Success - return structured response with package information

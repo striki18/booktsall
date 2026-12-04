@@ -339,9 +339,7 @@ export async function generatePackage(
             .single();
 
           if (docError || !docRecord) {
-            console.warn(
-              `Inbox document not found for ID: ${matchedDocumentId}`
-            );
+            console.warn('Inbox document not found');
             failedCount++;
             clientFailures.push({ source: 'client_upload', referenceId: matchedDocumentId, fileName: sourceFileName, reason: 'source_not_found' });
             continue;
@@ -350,9 +348,7 @@ export async function generatePackage(
           const buffer = await downloadDocument(docRecord.storage_path);
 
           if (buffer.length === 0) {
-            console.warn(
-              `Empty document downloaded for ID: ${matchedDocumentId}`
-            );
+            console.warn('Downloaded inbox document was empty');
             failedCount++;
             clientFailures.push({ source: 'client_upload', referenceId: matchedDocumentId, fileName: sourceFileName, reason: 'empty_file' });
             continue;
@@ -365,14 +361,8 @@ export async function generatePackage(
             source: 'zevidt_inbox',
             sourceRecordedAt: docRecord.uploaded_at ?? null,
           });
-        } catch (docError: unknown) {
-          const message =
-            docError instanceof Error ? docError.message : String(docError);
-
-          console.warn(
-            `Failed to download document ${matchedDocumentId}:`,
-            message
-          );
+        } catch {
+          console.warn('Failed to download inbox document');
 
           failedCount++;
           clientFailures.push({ source: 'client_upload', referenceId: matchedDocumentId, fileName: sourceFileName, reason: 'download_failed' });
@@ -470,19 +460,17 @@ export async function generatePackage(
 
                 qboSuccessCount++;
               } else {
-                console.warn(`Empty file downloaded for attachable ${attachableId}`);
+                console.warn('Downloaded QuickBooks attachment was empty');
                 qboFailedCount++;
                 qboFailedDownloads.push({ source: 'quickbooks', referenceId: attachableId, fileName: originalFileName, reason: 'empty_file' });
               }
             } else {
-              const errorMsg = result.error || 'Download failed';
-              console.warn(`Failed to download attachable ${attachableId}: ${errorMsg}`);
+              console.warn('Failed to download QuickBooks attachment');
               qboFailedCount++;
               qboFailedDownloads.push({ source: 'quickbooks', referenceId: attachableId, fileName: originalFileName, reason: 'download_failed' });
             }
-          } catch (downloadError: unknown) {
-            const errorMsg = downloadError instanceof Error ? downloadError.message : String(downloadError);
-            console.warn(`Exception downloading attachable ${attachableId}: ${errorMsg}`);
+          } catch {
+            console.warn('QuickBooks attachment download threw');
             qboFailedCount++;
             qboFailedDownloads.push({ source: 'quickbooks', referenceId: attachableId, fileName: originalFileName, reason: 'download_failed' });
           }
@@ -516,8 +504,8 @@ export async function generatePackage(
         // Clean up temporary directory
         try {
           fs.rmSync(/* turbopackIgnore: true */ tempDir, { recursive: true, force: true });
-        } catch (cleanupError) {
-          console.warn(`Failed to clean up temp directory ${tempDir}:`, cleanupError);
+        } catch {
+          console.warn('Failed to clean up package workspace');
         }
       }
     } else {

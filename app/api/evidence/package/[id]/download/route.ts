@@ -57,7 +57,7 @@ export async function GET(request: NextRequest) {
   // 4. Verify zip_path exists.
   if (!pkg.zip_path) {
     // Instrumentation: log missing zip_path error with package details
-    console.error('Package zip path missing', { pkg });
+    console.error('Package ZIP path missing');
     return NextResponse.json({ error: 'Package zip path missing' }, { status: 500 });
   }
 
@@ -68,7 +68,7 @@ export async function GET(request: NextRequest) {
     .createSignedUrl(pkg.zip_path, 600);
   if (signedError || !signedData) {
     // Instrumentation: log signed URL generation error details
-    console.error('Failed to generate signed URL', { signedError, signedData });
+    console.error('Failed to generate package download URL');
     return NextResponse.json({ error: 'Failed to generate signed URL' }, { status: 500 });
   }
 

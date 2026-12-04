@@ -449,7 +449,7 @@ export async function getCollectionRequestWithTransactions(
   for (const id of transactionIds) {
     const row = registerMap.get(id);
     if (!row) {
-      console.warn(`No register row found for transaction ID: ${id} in realm ${realmId}. Excluding from candidates.`);
+      console.warn('Transaction without a register row excluded from candidates');
       continue;
     }
     transactions.push({
@@ -957,8 +957,8 @@ export async function processCollectionRequestDocuments(
     try {
       const result = await processInboxDocument(doc.id, collectionRequestId);
       results.push(result);
-    } catch (e) {
-      console.error(`Failed to process document ${doc.id}:`, e instanceof Error ? e.message : String(e));
+    } catch {
+      console.error('Failed to process document');
       results.push({
         matchResult: {
           documentId: doc.id,
