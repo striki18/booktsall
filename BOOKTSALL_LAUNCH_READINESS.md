@@ -302,3 +302,8 @@ Before and after in Chrome against localhost with controlled API responses: init
 
 - Chrome before and after: successful package creation fetched the missing-evidence register once, failed creation made no register request, and a successful retry followed by register HTTP 503 settled without an uncaught browser error. Each run had three generation POSTs and two register GETs against controlled responses.
 - All 501 tests in 73 files, TypeScript, production build and diff checks passed. Full lint reports 57 errors and 17 warnings with zero React Hooks findings.
+
+### Runtime typing: Intuit callback (2026-12-04)
+
+- Derived the user type from the authentication helper and checked the token exchange response shape before reading fields. Realm selection, PKCE and token encryption behavior are unchanged in the focused fixtures.
+- Eleven focused OAuth and token protection tests, file lint, TypeScript and diff checks passed. Live OAuth was not started.

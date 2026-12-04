@@ -11,7 +11,7 @@ async function exchangeCode(
   code: string,
   codeVerifier: string,
   redirectUri: string
-) {
+): Promise<unknown> {
   const clientId = process.env.INTUIT_CLIENT_ID!;
   const clientSecret = process.env.INTUIT_CLIENT_SECRET!;
   const tokenUrl = 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer';
@@ -40,7 +40,7 @@ async function exchangeCode(
 }
 
 export async function GET(request: Request) {
-  let user: any;
+  let user: Awaited<ReturnType<typeof requireUser>>;
   try {
     user = await requireUser();
   } catch {
@@ -84,7 +84,9 @@ export async function GET(request: Request) {
   try {
     const tokenKey = qboTokenEncryptionKey();
     const tokenData = await exchangeCode(code, codeVerifier, process.env.INTUIT_REDIRECT_URI!);
-    if (typeof tokenData.access_token !== 'string' || !tokenData.access_token ||
+    if (!tokenData || typeof tokenData !== 'object' ||
+        !('access_token' in tokenData) || !('refresh_token' in tokenData) || !('expires_in' in tokenData) ||
+        typeof tokenData.access_token !== 'string' || !tokenData.access_token ||
         typeof tokenData.refresh_token !== 'string' || !tokenData.refresh_token ||
         !Number.isFinite(Number(tokenData.expires_in)) || Number(tokenData.expires_in) <= 0) {
       throw new Error('Invalid QuickBooks token response');
