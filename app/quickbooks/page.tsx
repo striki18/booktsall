@@ -498,20 +498,36 @@ export default function QuickbooksPage() {
     }
   };
 
-  const loadEvidenceRules = useCallback(async () => {
+  const shouldLoadRules = activeSection === 'requirements' && authStatus === 'signed_in';
+  const [wasLoadingRulesSection, setWasLoadingRulesSection] = useState(false);
+  if (wasLoadingRulesSection !== shouldLoadRules) {
+    setWasLoadingRulesSection(shouldLoadRules);
+    if (shouldLoadRules) {
+      setRequirementsLoading(true);
+      setRequirementsError(null);
+    }
+  }
+
+  const requestEvidenceRules = useCallback((signal?: AbortSignal) => {
+    return fetch('/api/evidence/requirements', { cache: 'no-store', signal })
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok || !Array.isArray(body)) throw new Error(body.error || 'Unable to load evidence rules');
+        if (!signal?.aborted) setRequirementRules(body);
+      })
+      .catch((error: unknown) => {
+        if (!signal?.aborted) setRequirementsError(error instanceof Error ? error.message : 'Unable to load evidence rules');
+      })
+      .finally(() => {
+        if (!signal?.aborted) setRequirementsLoading(false);
+      });
+  }, []);
+
+  const loadEvidenceRules = useCallback(() => {
     setRequirementsLoading(true);
     setRequirementsError(null);
-    try {
-      const response = await fetch('/api/evidence/requirements', { cache: 'no-store' });
-      const body = await response.json();
-      if (!response.ok || !Array.isArray(body)) throw new Error(body.error || 'Unable to load evidence rules');
-      setRequirementRules(body);
-    } catch (error) {
-      setRequirementsError(error instanceof Error ? error.message : 'Unable to load evidence rules');
-    } finally {
-      setRequirementsLoading(false);
-    }
-  }, []);
+    return requestEvidenceRules();
+  }, [requestEvidenceRules]);
 
   const evaluateEvidenceRules = useCallback(async () => {
     if (!registerStartDate || !registerEndDate || registerStartDate > registerEndDate) {
@@ -623,8 +639,11 @@ export default function QuickbooksPage() {
   }, []);
 
   useEffect(() => {
-    if (activeSection === 'requirements' && authStatus === 'signed_in') void loadEvidenceRules();
-  }, [activeSection, authStatus, loadEvidenceRules]);
+    if (!shouldLoadRules) return;
+    const controller = new AbortController();
+    void requestEvidenceRules(controller.signal);
+    return () => controller.abort();
+  }, [shouldLoadRules, requestEvidenceRules]);
 
   useEffect(() => {
     if ((activeSection !== 'overview' && activeSection !== 'evidence') ||
