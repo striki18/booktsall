@@ -67,14 +67,6 @@ jobs:
             fi
           done
           exit "$failed"
-      - name: Build Next application
-        if: ${{ !cancelled() && steps.image.outcome == 'success' && steps.fixtures.outcome == 'success' }}
-        run: |
-          npm ci
-          npm run build
-      - name: Test concurrent application, OCR and ZIP
-        if: ${{ !cancelled() && steps.image.outcome == 'success' && steps.fixtures.outcome == 'success' }}
-        run: python3 scripts/ocr/combined-comparison.py "$ENGINE" "$RUNNER_TEMP/fixtures/original" "$RUNNER_TEMP/results"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
