@@ -241,3 +241,19 @@ describe('receipt references', () => {
     expect(extractFieldsFromText('Invoice number: INV-123').documentNumber).toBe('INV-123');
   });
 });
+describe('document counterparty direction', () => {
+  it('uses the supplier on purchases and Bill To on sales, regardless of label order', async () => {
+    const extracted = extractFieldsFromText('Invoice\nBill To: Local Business\nSupplier: Acme Supplies\nInvoice number: INV-123\nDate: 2026-10-01\nTotal: 125.50');
+    expect(extracted.vendorName).toBe('Acme Supplies');
+    const incoming = await matchDocumentToTransactions('direction-in', extracted, undefined, [transaction], 'realm-1');
+    expect(incoming.status).toBe('matched');
+    const outgoing = await matchDocumentToTransactions('direction-out', extracted, undefined, [{ ...transaction, txnType: 'Invoice', vendor: 'Local Business' }], 'realm-1');
+    expect(outgoing.status).toBe('matched');
+  });
+
+  it('does not use Bill To as the supplier on a purchase', async () => {
+    const extracted = extractFieldsFromText('INVOICE\nBill To: Acme Supplies\nInvoice number: INV-123\nDate: 2026-10-01\nTotal: 125.50');
+    const incoming = await matchDocumentToTransactions('bill-to-only', extracted, undefined, [transaction], 'realm-1');
+    expect(incoming.status).not.toBe('matched');
+  });
+});

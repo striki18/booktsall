@@ -24,6 +24,7 @@ async function extractPdfText(buffer: Buffer): Promise<string> {
 
 export interface ExtractedDocumentFields {
   vendorName: string | null;
+  counterparties?: { supplier: string | null; customer: string };
   documentDate: string | null;
   totalAmount: number | null;
   documentNumber: string | null;
@@ -259,25 +260,18 @@ export function extractFieldsFromText(text: string): ExtractedDocumentFields {
     rawText: text,
   };
 
-  // Common vendor/supplier patterns
-  const vendorPatterns = [
-    /(?:vendor|supplier|from|bill to|pay to):\s*([^\n\r]+)/i,
-    /(?:company|business)\s*[:\-]\s*([^\n\r]+)/i,
+  const supplierPatterns = [
+    /^[ \t]*(?:vendor|supplier|from|pay to):[ \t]*([^\r\n]+)/im,
+    /^[ \t]*(?:company|business)[ \t]*[:\-][ \t]*([^\r\n]+)/im,
   ];
-
-  for (const pattern of vendorPatterns) {
-    const match = text.match(pattern);
-    if (match && match[1]) {
-      result.vendorName = match[1].trim();
-      break;
-    }
-  }
-  if (!result.vendorName) {
-    result.vendorName = text.split(/\r?\n/).map(line => line.trim()).slice(0, 8).find(line =>
+  const customer = text.match(/^[ \t]*(?:bill to|customer):[ \t]*([^\r\n]+)/im)?.[1].trim() || null;
+  const supplier = supplierPatterns.map(pattern => text.match(pattern)?.[1].trim()).find(Boolean) ??
+    text.split(/\r?\n/).map(line => line.trim()).slice(0, 8).find(line =>
       /^[\p{L}][\p{L} &'’.,-]{2,}$/u.test(line) &&
-      !/^(?:receipt|sale|invoice|bill|statement of account|thank you|welcome|card|subtotal|total|balance|amount)\b/i.test(line)
+      !/^(?:receipt|sale|(?:tax )?invoice|bill|statement(?: of account)?|thank you|welcome|card|subtotal|total|balance|amount|credit note|credit memo|refund)\b/i.test(line)
     ) ?? null;
-  }
+  result.vendorName = supplier ?? customer;
+  if (customer) result.counterparties = { supplier, customer };
 
   const dateValue = String.raw`(\d{4}[/.\-]\d{1,2}[/.\-]\d{1,2}|\d{1,2}[/.\-]\d{1,2}[/.\-](?:\d{4}|\d{2}))(?!\d)`;
   const lines = text.split(/\r?\n/);
@@ -496,9 +490,18 @@ export function calculateMatchConfidence(
   };
   const fieldComparisons: FieldComparisonDetail[] = [];
 
+  const entityType = qboTransactionEntityType(transaction.txnType ?? '');
+  const salesTransaction = entityType === 'Invoice' || entityType === 'SalesReceipt' ||
+    entityType === 'CreditMemo' || entityType === 'RefundReceipt' || entityType === 'Estimate';
+  const purchaseTransaction = entityType === 'Bill' || entityType === 'Purchase' ||
+    entityType === 'BillPayment' || entityType === 'PurchaseOrder' || entityType === 'VendorCredit';
+  const counterparty = docFields.counterparties
+    ? salesTransaction ? docFields.counterparties.customer : purchaseTransaction ? docFields.counterparties.supplier : null
+    : docFields.vendorName;
+
   // Vendor name match (30 points)
-  if (docFields.vendorName && transaction.vendor) {
-    const similarity = stringSimilarity(docFields.vendorName.toLowerCase(), transaction.vendor.toLowerCase());
+  if (counterparty && transaction.vendor) {
+    const similarity = stringSimilarity(counterparty.toLowerCase(), transaction.vendor.toLowerCase());
     const match = similarity > 0.8;
     if (match) {
       signals.vendorMatch = true;
@@ -508,7 +511,7 @@ export function calculateMatchConfidence(
     }
     fieldComparisons.push({
       fieldName: 'vendorName',
-      documentValue: docFields.vendorName,
+      documentValue: counterparty,
       transactionValue: transaction.vendor,
       match,
       similarity,
@@ -516,7 +519,7 @@ export function calculateMatchConfidence(
   } else {
     fieldComparisons.push({
       fieldName: 'vendorName',
-      documentValue: docFields.vendorName,
+      documentValue: counterparty,
       transactionValue: transaction.vendor,
       match: false,
     });
