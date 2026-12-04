@@ -13,7 +13,7 @@ import {
 } from './quickbooks';
 import { downloadFile } from './quickbooks-files';
 
-import { applyStoredEvidenceReviewDecisions, buildQboEvidenceRegister } from './qbo-evidence-register';
+import { applyStoredEvidenceReviewDecisions, buildQboEvidenceRegister, type RegisterEntry } from './qbo-evidence-register';
 import { addApprovedEvidenceItemsToPackage } from './evidence-items-package';
 
 import { generateAndSaveCsvs, splitEvidenceRegister } from './output';
@@ -237,12 +237,13 @@ export async function generatePackage(
       'Building QBO evidence register'
     );
 
-    let register: any[];
+    let register: Array<RegisterEntry & { fileName: string | null; downloadUrl: string | null; txnType: string | null; vendor: string | null; date: string | null }>;
 
     try {
       const computedEntries = await buildQboEvidenceRegister({ realmId: companyId, startDate, endDate, transactions, attachables });
       const entries = await applyStoredEvidenceReviewDecisions(computedEntries, companyId);
       register = entries.map((entry) => ({
+        ...entry,
         id: entry.id,
         txnId: entry.qboTxnId, qboTxnId: entry.qboTxnId, txnType: entry.qboTxnType,
         date: entry.qboTxnDate, vendor: entry.qboTxnVendor, amount: entry.qboTxnAmount,
@@ -264,7 +265,7 @@ export async function generatePackage(
       );
     }
 
-    let packageRegister: typeof register;
+    let packageRegister: RegisterEntry[];
     try {
       packageRegister = await addApprovedEvidenceItemsToPackage(register, companyId);
     } catch (e: unknown) {
@@ -327,7 +328,7 @@ export async function generatePackage(
       const clientFailures: PackageDownloadFailure[] = [];
 
       for (const matchedDocumentId of uniqueEvidenceDocumentIds) {
-        const registerEntry = register.find((entry: any) => String(entry.matchedDocumentId) === matchedDocumentId);
+        const registerEntry = register.find((entry) => String(entry.matchedDocumentId) === matchedDocumentId);
         const sourceFileName = registerEntry?.attachmentFilename ?? registerEntry?.fileName ?? 'unknown';
         try {
           const { data: docRecord, error: docError } = await supabaseAdmin

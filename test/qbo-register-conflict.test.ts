@@ -167,7 +167,8 @@ describe('register evidence association preservation', () => {
       documentId: args[0], status: args[6] ? 'matched' : 'multiple_candidates', transactionId: args[6] ? 'txn-A' : null,
       confidence: 100, matchedTransaction: txns[0], matchSignals: { vendorMatch: true, amountMatch: true, dateMatch: true, documentNumberMatch: true },
     }));
-    const result = await buildQboEvidenceRegister({ realmId: 'realm-1', transactions: txns, attachables: [{ attachableId: '1009', entityId: 'txn-B', fileName: 'wrong.pdf' }] });
+    const result = await buildQboEvidenceRegister({ realmId: 'realm-1', transactions: [...txns, { ...txns[0], txnId: null }], attachables: [{ attachableId: '1009', entityId: 'txn-B', fileName: 'wrong.pdf' }] });
+    expect(result).toContainEqual(expect.objectContaining({ qboTxnId: null, registerState: 'MISSING', qboTxnAmount: 10 }));
     expect(result.find(row => row.attachableId === '1009')).toMatchObject({ registerState: 'WRONG_MATCHED', correctQboTxnId: 'txn-A' });
     expect(matchDocumentToTransactions).toHaveBeenCalledWith(doc.id, expect.anything(), undefined, txns, 'realm-1', expect.any(Set), true);
   });

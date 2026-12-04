@@ -83,6 +83,8 @@ export interface RegisterEntry {
   qboAttachmentStatus?: 'not_requested' | 'pending' | 'uploaded' | 'verified' | 'failed' | 'unknown';
 }
 
+type RegisterTransaction = Omit<QBOTransaction, 'txnId'> & { txnId: string | null };
+
 type RegisterAttachment = Partial<NormalizedAttachable>;
 
 interface RegisterDocument {
@@ -117,7 +119,7 @@ export interface BuildRegisterOptions {
   collectionRequestId?: string;
   startDate?: string;
   endDate?: string;
-  transactions?: QBOTransaction[];
+  transactions?: RegisterTransaction[];
   attachables?: RegisterAttachment[];
 }
 
@@ -196,7 +198,7 @@ async function fetchQboTransactions(
   collectionRequestId: string | undefined,
   startDate: string | undefined,
   endDate: string | undefined
-): Promise<QBOTransaction[]> {
+): Promise<RegisterTransaction[]> {
   if (collectionRequestId) {
     const request = await getCollectionRequestWithTransactions(collectionRequestId);
     if (request) return request.transactions;
@@ -281,12 +283,13 @@ async function extractFieldsFromAllDocuments(documents: ExtractableRegisterDocum
 async function matchAllDocumentsToAllTransactions(
   documents: RegisterDocument[],
   documentFields: Map<string, ExtractedDocumentFields>,
-  transactions: QBOTransaction[],
+  transactions: RegisterTransaction[],
   collectionRequestId: string | undefined,
   realmId: string,
   claimedTransactionIds: Set<string>
 ): Promise<Map<string, MatchResult>> {
   const results = new Map<string, MatchResult>();
+  const identifiedTransactions = transactions.filter((transaction): transaction is QBOTransaction => transaction.txnId !== null);
 
   for (const doc of documents) {
     const fields = documentFields.get(doc.id);
@@ -299,7 +302,7 @@ async function matchAllDocumentsToAllTransactions(
       doc.id,
       fields,
       collectionRequestId,
-      transactions,
+      identifiedTransactions,
       realmId,
       claimedByOtherDocuments,
       true // Existing evidence does not make a file's actual transaction uncertain.
@@ -317,7 +320,7 @@ async function matchAllDocumentsToAllTransactions(
  * Analyze QBO side: for each transaction + its attachment(s), classify the register state
  */
 export async function analyzeQboSide(
-  transactions: QBOTransaction[],
+  transactions: RegisterTransaction[],
   attachables: RegisterAttachment[],
   inboxDocuments: RegisterDocument[],
   documentFields: Map<string, ExtractedDocumentFields>,
@@ -341,7 +344,7 @@ export async function analyzeQboSide(
   const orphanedAttachables = attachables.filter(a => !a.entityId);
 
   for (const txn of transactions) {
-    const txnAttachables = attachablesByTxn.get(txn.txnId) || [];
+    const txnAttachables = (txn.txnId ? attachablesByTxn.get(txn.txnId) : undefined) ?? [];
 
     if (txnAttachables.length === 0) {
       // Transaction has no attachment -> MISSING
@@ -535,7 +538,7 @@ function analyzeDocumentSide(
   inboxDocuments: RegisterDocument[],
   documentFields: Map<string, ExtractedDocumentFields>,
   allMatchResults: Map<string, MatchResult>,
-  transactions: QBOTransaction[],
+  transactions: RegisterTransaction[],
   qboSideEntries: RegisterEntry[],
   collectionRequestId: string | undefined
 ): RegisterEntry[] {

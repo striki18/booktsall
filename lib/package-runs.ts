@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import type { supabaseAdmin } from './supabase-admin';
 
 export type PackageSourceType = 'qbo_period' | 'engagement';
 
 export interface CreatePackageRunInput {
-  database: any;
+  database: Pick<typeof supabaseAdmin, 'from'>;
   realmId: string;
   createdBy: string | null;
   sourceType: PackageSourceType;

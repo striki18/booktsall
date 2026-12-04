@@ -341,3 +341,9 @@ Before and after in Chrome against localhost with controlled API responses: init
 
 - Validated the legacy missing-transaction projection before rendering it and narrowed workspace and inbox errors. Source inspection also found that the evidence register API returns canonical register fields, while this legacy panel reads different field names. The panel-to-API contract needs its own fix; Chrome verified request sequencing with fixtures.
 - 504 tests, TypeScript, production build and diff checks passed. Chrome workspace activity and package-generation request sequencing passed. Full lint reports 9 errors and 15 warnings, including zero React Hooks diagnostics.
+
+### Runtime typing: TransactionList and package run boundaries (2026-12-04)
+
+- Normalized report rows with absent IDs remain visible in the register, but cannot enter evidence candidate matching. Added coverage for this boundary and retained existing field parsing.
+- Preserved canonical register data through the package pipeline and replaced the untyped package-run database parameter with the actual Supabase client contract. The package-run test uses the real SDK with intercepted requests and checks realm, engagement, history ordering and version linkage.
+- TypeScript and diff checks passed. Focused report and matching tests (109), package pipeline tests (48), and package persistence and run tests (6) passed. The suites overlap.

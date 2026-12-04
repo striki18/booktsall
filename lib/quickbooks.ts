@@ -703,18 +703,18 @@ export async function downloadAttachableBytes(attachableId: string, requestedRea
  *
  * Fields that are missing or empty are preserved as null.
  */
-export function normalizeTransactionList(report: any) {
+export function normalizeTransactionList(report: TransactionListPayload | null | undefined) {
   if (!report) return [];
   // The QuickBooks sandbox response places Columns and Rows at the top level,
   // while some documentation references a nested `Report` object. Support both.
   const columns = report?.Report?.Columns?.Column ?? report?.Columns?.Column ?? [];
-  const headers: string[] = columns.map((c: any) => c?.ColTitle ?? '');
+  const headers: string[] = columns.map((column) => column?.ColTitle ?? '');
 
   // Helper to find index of a column by its title.
   const idx = (title: string) => headers.findIndex((h) => h === title);
 
   const rows = report?.Report?.Rows?.Row ?? report?.Rows?.Row ?? [];
-  const normalized = rows.map((row: any) => {
+  const normalized = rows.map((row) => {
     const colData = row?.ColData ?? [];
     // Extract raw values and possible ids.
     const getValue = (i: number) => (colData[i] ? colData[i].value ?? null : null);
