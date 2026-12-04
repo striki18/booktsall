@@ -83,8 +83,8 @@ export default function FirmInboxPage() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Failed to rotate inbox link');
       await fetchData();
-    } catch (e: any) {
-      setError(e.message);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Unable to rotate the inbox link');
     } finally {
       setRotatingInbox(false);
     }

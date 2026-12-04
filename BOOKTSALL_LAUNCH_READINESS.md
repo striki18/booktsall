@@ -43,7 +43,7 @@ Application review checkpoint: codex/hosted-pilot-review at 15001d2. Hosted pilo
 | Worker image | Verify Linux OCR and queue recovery independently | PASS — Linux component CI | Run 46925752083 verified Linux recognition. Run 47065841720 measured individual memory and concurrent rejection/retry. Run 47065940872 verified disposable PostgreSQL lease recovery. Hosted runner recovery remains open. |
 | Migration rollout | Apply only upload migrations 01900 and 02000 to the new development project | PASS — live sandbox | Backup checksum matched the restored archive. Both migrations committed in one verified transaction on the isolated development project. RLS, grants, trigger and the original 86 / 1 / 0 row counts passed. |
 | Vercel secrets and redirects | Configured secrets and verified HTTPS callback URLs | BLOCKED — hosted origin and callbacks | Vercel Production environment is configured with sandbox credentials and stable server keys. Deployment origin, Supabase redirects, Intuit callback and worker origin are unverified. Upload flag remains disabled. |
-| Full lint | Repository lint exits zero | FAIL — local | Runtime typing: 30 errors and 15 warnings, down from 56 errors and 17 warnings at 781e7ac. Zero React Hooks diagnostics. |
+| Full lint | Repository lint exits zero | FAIL — local | Runtime typing: 9 errors and 15 warnings, down from 56 errors and 17 warnings at 781e7ac. Zero React Hooks diagnostics. |
 | Hosted acceptance | Browser, API, Storage, OCR and QBO sandbox workflows succeed on the deployed pilot | BLOCKED — no verified deployment | Build and sandbox component results do not establish hosted acceptance. No pilot URL or deployment ID verified. |
 
 ## Linux OCR benchmark — December 2, 2026
@@ -336,3 +336,8 @@ Before and after in Chrome against localhost with controlled API responses: init
 
 - Typed inbox documents, attachment metadata, verified file identity records and register upsert payloads. Kept SHA-256 identity checks and matching decisions intact.
 - TypeScript and diff checks passed, along with 66 focused tests covering matching, register conflicts, persistence and authorization.
+
+### Runtime typing: workspace response and error boundaries (2026-12-04)
+
+- Validated the legacy missing-transaction projection before rendering it and narrowed workspace and inbox errors. Source inspection also found that the evidence register API returns canonical register fields, while this legacy panel reads different field names. The panel-to-API contract needs its own fix; Chrome verified request sequencing with fixtures.
+- 504 tests, TypeScript, production build and diff checks passed. Chrome workspace activity and package-generation request sequencing passed. Full lint reports 9 errors and 15 warnings, including zero React Hooks diagnostics.

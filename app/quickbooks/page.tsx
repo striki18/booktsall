@@ -78,14 +78,27 @@ interface TokenInfo {
   expires_at: string;
 }
 
-interface RegisterEntry {
-  txnId?: string;
-  hasAttachment?: boolean;
-  txnType?: string;
-  docNumber?: string;
-  date?: string;
-  vendor?: string;
-  amount?: string | number;
+interface MissingTransaction {
+  txnId: string;
+  hasAttachment: false;
+  txnType?: string | null;
+  docNumber?: string | null;
+  date?: string | null;
+  vendor?: string | null;
+  amount?: string | number | null;
+}
+
+function isMissingTransaction(value: unknown): value is MissingTransaction {
+  if (!value || typeof value !== 'object' ||
+      !('hasAttachment' in value) || value.hasAttachment !== false ||
+      !('txnId' in value) || typeof value.txnId !== 'string' || !value.txnId) {
+    return false;
+  }
+  return (!('txnType' in value) || value.txnType == null || typeof value.txnType === 'string') &&
+    (!('docNumber' in value) || value.docNumber == null || typeof value.docNumber === 'string') &&
+    (!('date' in value) || value.date == null || typeof value.date === 'string') &&
+    (!('vendor' in value) || value.vendor == null || typeof value.vendor === 'string') &&
+    (!('amount' in value) || value.amount == null || typeof value.amount === 'string' || typeof value.amount === 'number');
 }
 
 interface WorkspaceTransaction {
@@ -958,8 +971,8 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
       a.click();
       window.URL.revokeObjectURL(downloadUrl);
       document.body.removeChild(a);
-    } catch (e: any) {
-      setDownloadError(e.message);
+    } catch (e: unknown) {
+      setDownloadError(e instanceof Error ? e.message : 'Unable to download the package');
     } finally {
       setDownloading(false);
     }
@@ -987,8 +1000,8 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
 
       setInboxToken(data.token);
       setCopiedLink(false);
-    } catch (e: any) {
-      setRequestError(e.message);
+    } catch (e: unknown) {
+      setRequestError(e instanceof Error ? e.message : 'Unable to create the collection request');
     } finally {
       setCreatingRequest(false);
     }
@@ -1726,7 +1739,7 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
     );
   };
 
-  const [missingTransactions, setMissingTransactions] = useState<RegisterEntry[]>([]);
+  const [missingTransactions, setMissingTransactions] = useState<MissingTransaction[]>([]);
   const [fetchingMissing, setFetchingMissing] = useState(false);
 
   const missingQueryKey = generationResult?.success && realmId
@@ -1746,8 +1759,10 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
     })
       .then(async (response) => {
         if (!response.ok) return;
-        const register = await response.json();
-        const missing = register.filter((entry: any) => entry.hasAttachment === false && entry.txnId);
+        const register: unknown = await response.json();
+        if (!Array.isArray(register)) return;
+        const entries: unknown[] = register;
+        const missing = entries.filter(isMissingTransaction);
         if (!controller.signal.aborted) setMissingTransactions(missing);
       })
       .catch((error: unknown) => {
@@ -1801,14 +1816,14 @@ function QuickbooksWorkspace({ initialSection, initiallyShowSettings }: { initia
                       <input
                         type="checkbox"
                         checked={selectedTxnIds.length === missingTransactions.length && missingTransactions.length > 0}
-                        onChange={(e) => handleSelectAll(missingTransactions.map((t: any) => t.txnId), e.target.checked)}
+                        onChange={(e) => handleSelectAll(missingTransactions.map((transaction) => transaction.txnId), e.target.checked)}
                         disabled={creatingRequest}
                       />
                       Select All ({missingTransactions.length})
                     </label>
                   </div>
                   <div className={styles.tableRows}>
-{missingTransactions.map((txn: any) => {
+{missingTransactions.map((txn) => {
                       const qboUrl = buildQboTransactionUrl(txn.txnType ?? null, txn.txnId ?? null);
                       return (
                         <label key={txn.txnId} className={styles.txnRow} style={{ cursor: qboUrl ? 'pointer' : 'default' }} onClick={(e) => {
