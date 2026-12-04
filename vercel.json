@@ -1,1 +1,1 @@
-{"$schema":"https://openapi.vercel.sh/vercel.json","git":{"deploymentEnabled":{"codex/hosted-pilot-review":false}}}
+{"$schema":"https://openapi.vercel.sh/vercel.json","git":{"deploymentEnabled":{"codex/hosted-pilot-review":false,"ocr-corrected-comparison":false}}}

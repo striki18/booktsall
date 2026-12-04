@@ -1,0 +1,73 @@
+name: Corrected OCR comparison
+on:
+  push:
+    branches: [ocr-corrected-comparison]
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        engine: [tesseract, rapid, full]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 80
+    env:
+      ENGINE: ${{ matrix.engine }}
+      NEXT_PUBLIC_SUPABASE_URL: https://benchmark.invalid
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: fixture-only
+      SUPABASE_SERVICE_ROLE_KEY: fixture-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build benchmark image
+        run: |
+          uname -m
+          if [ "$ENGINE" = full ]; then
+            docker build -t booktsall-ocr:ci -f scripts/ocr/Dockerfile .
+          else
+            docker build --target "$ENGINE" -t booktsall-ocr:ci -f scripts/ocr/Dockerfile.comparison .
+          fi
+          docker image inspect booktsall-ocr:ci --format 'architecture={{.Architecture}} imageBytes={{.Size}}'
+      - name: Generate independent fixture sets
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fixtures"
+          "$RUNNER_TEMP/fixtures/bin/pip" install pillow==13.0.0
+          "$RUNNER_TEMP/fixtures/bin/python" scripts/ocr/tesseract-feasibility-fixtures.py "$RUNNER_TEMP/fixtures/original"
+          "$RUNNER_TEMP/fixtures/bin/python" scripts/ocr/held-out-fixtures.py "$RUNNER_TEMP/fixtures/heldout"
+      - name: Run offline accuracy and resource checks
+        run: |
+          mkdir -p "$RUNNER_TEMP/results"
+          chmod 777 "$RUNNER_TEMP/results"
+          docker image inspect booktsall-ocr:ci --format '{"architecture":"{{.Architecture}}","imageBytes":{{.Size}}}' > "$RUNNER_TEMP/results/image.json"
+          # Start both sets even if the safety gate fails on one.
+          failed=0
+          for set in original heldout; do
+            docker run --name ocr-"$set" --network none --cpus 2 --memory 4g --memory-swap 4g \
+              -e OMP_THREAD_LIMIT=2 -e OMP_NUM_THREADS=2 \
+              -v "$PWD/scripts/ocr/tesseract-feasibility.mjs:/srv/booktsall/scripts/ocr/tesseract-feasibility.mjs:ro" \
+              -v "$RUNNER_TEMP/fixtures/$set:/bench/data:ro" -v "$RUNNER_TEMP/results:/bench/results" \
+              booktsall-ocr:ci sh -c 'node scripts/ocr/tesseract-feasibility.mjs /bench/data "$1" "/bench/results/$2.json"; code=$?; cat /sys/fs/cgroup/memory.peak /sys/fs/cgroup/cpu.stat > "/bench/results/$2-resources.txt"; exit "$code"' sh "$ENGINE" "$set" || failed=1
+            docker inspect ocr-"$set" --format 'oomKilled={{.State.OOMKilled}} exit={{.State.ExitCode}}'
+            docker rm ocr-"$set"
+          done
+          exit "$failed"
+      - name: Build Next application
+        if: ${{ !cancelled() }}
+        run: |
+          npm ci
+          npm run build
+      - name: Test concurrent application, OCR and ZIP
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ocr/combined-comparison.py "$ENGINE" "$RUNNER_TEMP/fixtures/original" "$RUNNER_TEMP/results"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ocr-${{ matrix.engine }}-${{ matrix.runner }}
+          path: ${{ runner.temp }}/results/
+          retention-days: 3
