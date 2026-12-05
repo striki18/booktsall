@@ -40,6 +40,7 @@ jobs:
             sleep 1
           done
           node scripts/verify-empty-register.mjs
+          node scripts/verify-hosted-pilot.mjs --isolated-smoke
   web-image:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
