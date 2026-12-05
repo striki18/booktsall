@@ -521,3 +521,9 @@ Local release checks reran successfully: 546 tests across 75 files, TypeScript, 
 #### Refreshed QuickBooks sandbox connection
 
 PASS at the authentication boundary. After user reauthorization, the NEW Supabase realm-scoped token lookup returned HTTP 200 and exactly one matching record. The stored access token was valid at the check and expires at 2026-12-04 23:13:22 UTC (2026-12-05 04:43:22 IST). One authenticated read of CompanyInfo on the Intuit sandbox host for realm 9341458707866620 returned HTTP 200 with a CompanyInfo object. This supersedes the earlier expired-token finding at the time of the check. Transaction synchronization, attachment read-back and the complete authenticated RapidOCR journey were not run.
+
+#### Local Windows RapidOCR recovery
+
+The Windows runner already had RapidOCR 3.9.2, ONNX Runtime 1.29.0 and Pillow 12.3.0. The normal PowerShell worker launch succeeded on loopback port 8788 with a process-only test key. Health returned HTTP 200 and reported only RapidOCR. The existing app login returned HTTP 200. The worker test instance has not been connected to the existing app.
+
+A fresh synthetic receipt passed the actual local application OCR, extraction and matching code with network access disabled in that process. The expected reference, date and total were extracted. The supplied exact transaction matched and the altered-amount fixture did not auto-match. This verifies the Windows runtime, whose dependency versions differ from the separately tested pilot image. No upload, persisted evidence review, signed application download or QuickBooks operation was run. The previously verified access token is past its recorded expiry; a fresh metadata probe timed out, so current OAuth status is unverified.
