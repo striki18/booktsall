@@ -3,7 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase-admin';
 import { quickBooksApiOrigin } from '@/lib/quickbooks-environment';
 import { cookies } from 'next/headers';
 import { requireUser } from '@/lib/auth';
-import { protectQboToken, qboTokenEncryptionKey } from '@/lib/qbo-token-protection';
+import { protectQboToken, qboOAuthState, qboTokenEncryptionKey } from '@/lib/qbo-token-protection';
 
 /**
  * Helper to exchange authorization code for tokens using PKCE.
@@ -80,6 +80,9 @@ export async function GET(request: Request) {
   }
   if (!codeVerifier) {
     return NextResponse.json({ error: 'Missing PKCE verifier' }, { status: 400 });
+  }
+  if (state !== qboOAuthState(user.id, codeVerifier)) {
+    return NextResponse.json({ error: 'QuickBooks connection was started by a different account. Start again.' }, { status: 400 });
   }
 
   try {

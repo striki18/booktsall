@@ -9,6 +9,25 @@ if (origin.hostname !== '127.0.0.1') throw new Error('Use an isolated localhost 
 
 const browser = await chromium.launch(process.env.CI ? {} : { channel: 'chrome' });
 try {
+  const signedOut = await browser.newContext();
+  try {
+    const oauth = await signedOut.request.get(new URL('/api/auth/intuit', origin).href, { maxRedirects: 0 });
+    assert.equal(oauth.status(), 401);
+    const unavailablePackage = new URL('/api/download', origin);
+    unavailablePackage.searchParams.set('packageId', '00000000-0000-4000-8000-000000000001');
+    const download = await signedOut.request.get(unavailablePackage.href, { maxRedirects: 0 });
+    assert.equal(download.status(), 401);
+    const crossOrigin = await signedOut.request.post(new URL('/api/quickbooks/companies', origin).href, {
+      headers: { Origin: 'https://foreign.example.test' },
+      data: {},
+    });
+    assert.equal(crossOrigin.status(), 403);
+    assert.deepEqual(await crossOrigin.json(), { error: 'Cross-origin request rejected' });
+    console.log('Browser HTTP PASS: signed-out OAuth and package download, and cross-origin company switch, were denied.');
+  } finally {
+    await signedOut.close();
+  }
+
   for (const status of [200, 503]) {
     const page = await browser.newPage();
     const requests = [];

@@ -1,4 +1,11 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
+
+export function qboOAuthState(userId: string, codeVerifier: string): string {
+  return createHmac('sha256', codeVerifier)
+    .update('booktsall:qbo-state:v1:')
+    .update(userId)
+    .digest('base64url');
+}
 
 const prefix = 'zevidt:v1:';
 type TokenField = 'access_token' | 'refresh_token';

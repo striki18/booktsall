@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { randomBytes, createHash } from 'crypto';
 import { requireUser } from '@/lib/auth';
+import { qboOAuthState } from '@/lib/qbo-token-protection';
 
 /**
  * Generate a random string for PKCE code verifier and OAuth state.
@@ -14,8 +15,9 @@ function generateCodeChallenge(verifier: string): string {
 }
 
 export async function GET() {
+  let user: Awaited<ReturnType<typeof requireUser>>;
   try {
-    await requireUser();
+    user = await requireUser();
   } catch {
     return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
   }
@@ -30,7 +32,7 @@ export async function GET() {
   // Generate PKCE verifier & challenge and state
   const codeVerifier = generateRandomString(64);
   const codeChallenge = generateCodeChallenge(codeVerifier);
-  const state = generateRandomString(32);
+  const state = qboOAuthState(user.id, codeVerifier);
 
   // Store verifier and state in httpOnly cookies (short lived)
   const response = NextResponse.redirect(

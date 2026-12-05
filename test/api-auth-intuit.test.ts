@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { qboOAuthState } from '@/lib/qbo-token-protection';
+
+const boundState = qboOAuthState('user-1', 'verifier-ok');
 
 const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
@@ -96,12 +99,12 @@ describe('QuickBooks OAuth and token-status routes', () => {
       process.env.INTUIT_REDIRECT_URI = 'http://localhost/api/auth/intuit/callback';
       process.env.INTUIT_REALM_ID = '9341458707866620';
       mocks.requireUser.mockResolvedValue({ id: 'user-1', app_metadata: { realm_id: 'realm-1', qbo_realm_ids: ['realm-1'] } });
-      mocks.cookies.mockResolvedValue({ get: (name: string) => ({ value: name === 'intuit_oauth_state' ? 'state-ok' : 'verifier-ok' }) });
+      mocks.cookies.mockResolvedValue({ get: (name: string) => ({ value: name === 'intuit_oauth_state' ? boundState : 'verifier-ok' }) });
       globalThis.fetch = vi.fn()
         .mockResolvedValueOnce({ ok: true, json: async () => ({ access_token: 'access', refresh_token: 'refresh', expires_in: 3600 }) })
         .mockResolvedValueOnce({ ok: true, json: async () => ({ CompanyInfo: { Id: '1' } }) }) as typeof fetch;
 
-      const response = await oauthCallback(new Request('http://localhost/api/auth/intuit/callback?code=code&state=state-ok&realmId=9341458707866620'));
+      const response = await oauthCallback(new Request(`http://localhost/api/auth/intuit/callback?code=code&state=${boundState}&realmId=9341458707866620`));
 
       expect(response.status).toBe(307);
       expect(mocks.tokenInsert).toHaveBeenCalledOnce();
@@ -151,12 +154,12 @@ describe('QuickBooks OAuth and token-status routes', () => {
       process.env.INTUIT_REDIRECT_URI = 'http://localhost/api/auth/intuit/callback';
       process.env.INTUIT_REALM_ID = 'initial-sandbox';
       mocks.requireUser.mockResolvedValue({ id: 'user-1', app_metadata: { realm_id: 'initial-sandbox', qbo_realm_ids: ['initial-sandbox'] } });
-      mocks.cookies.mockResolvedValue({ get: (name: string) => ({ value: name === 'intuit_oauth_state' ? 'state-ok' : 'verifier-ok' }) });
+      mocks.cookies.mockResolvedValue({ get: (name: string) => ({ value: name === 'intuit_oauth_state' ? boundState : 'verifier-ok' }) });
       globalThis.fetch = vi.fn()
         .mockResolvedValueOnce({ ok: true, json: async () => ({ access_token: 'access', refresh_token: 'refresh', expires_in: 3600 }) })
         .mockResolvedValueOnce({ ok: verified, json: async () => ({ CompanyInfo: { Id: '1' } }) }) as typeof fetch;
 
-      const response = await oauthCallback(new Request('http://localhost/api/auth/intuit/callback?code=code&state=state-ok&realmId=123456'));
+      const response = await oauthCallback(new Request(`http://localhost/api/auth/intuit/callback?code=code&state=${boundState}&realmId=123456`));
       if (!verified) {
         expect(response.status).toBe(403);
         expect(mocks.tokenInsert).not.toHaveBeenCalled();
@@ -203,4 +206,31 @@ describe('OAuth state cookie security', () => {
       if (originalRedirectUri === undefined) delete process.env.INTUIT_REDIRECT_URI; else process.env.INTUIT_REDIRECT_URI = originalRedirectUri;
     }
   });
+});
+
+it('rejects an OAuth callback after the initiating user signs out and another user signs in', async () => {
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ access_token: 'fixture-access', refresh_token: 'fixture-refresh', expires_in: 3600 }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ CompanyInfo: { Id: '1' } }) });
+  vi.stubEnv('INTUIT_ENVIRONMENT', 'sandbox');
+  vi.stubEnv('INTUIT_REALM_ID', '123456');
+  vi.stubEnv('INTUIT_REDIRECT_URI', 'http://localhost/api/auth/intuit/callback');
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    mocks.requireUser.mockResolvedValue({ id: 'first-user', app_metadata: {} });
+    const start = await startOAuth();
+    const state = new URL(start.headers.get('Location')!).searchParams.get('state');
+    mocks.cookies.mockResolvedValue(start.cookies);
+    mocks.requireUser.mockResolvedValue({ id: 'second-user', app_metadata: {} });
+    const callback = new URL('http://localhost/api/auth/intuit/callback');
+    callback.search = new URLSearchParams({ code: 'fixture-code', state: state!, realmId: '123456' }).toString();
+    const response = await oauthCallback(new Request(callback));
+    expect(response.status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mocks.tokenInsert).not.toHaveBeenCalled();
+    expect(mocks.membershipUpsert).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
 });
