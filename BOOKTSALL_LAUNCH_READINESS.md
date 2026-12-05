@@ -694,3 +694,32 @@ Current local verification for 02100: 563 tests across 75 files, zero-warning ES
 #### Second-company worker preparation
 
 The durable runner rejected a second synthetic sandbox realm at startup even when it was explicitly designated for pilot testing. It now accepts a server-side comma-separated allowlist in ZEVIDT_SANDBOX_WORKER_REALMS, with one isolated runner per INTUIT_REALM_ID. An absent allowlist retains the original sandbox default. The runner rejects malformed or unlisted realms, a different project and production mode before starting. A returned job from a different realm is rejected before lease renewal, finishing or document processing. The host operator must set the same approved list on both sandbox worker instances and a distinct realm per runner. Local config checks loaded both the default realm and a synthetic second realm, and rejected unlisted, non-pilot-project and production cases. This proves startup and target validation. Live processing for a second company needs an actual authorized realm and the hosted test in step 2.
+
+#### Read-only catalog gate before 02100
+
+Open SQL Editor from the dashboard for project ozruxywdztetkpykmvmh only. Check the dashboard project reference before running this query. Save only rows describing metadata, and compare against the restored rehearsal:
+
+```sql
+BEGIN READ ONLY;
+SELECT a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod) AS column_type, a.attnotnull
+FROM pg_catalog.pg_attribute AS a
+WHERE a.attrelid = pg_catalog.to_regclass('public.quickbooks_tokens')
+  AND a.attnum > 0 AND NOT a.attisdropped
+ORDER BY a.attnum;
+SELECT contype, pg_catalog.pg_get_constraintdef(oid) AS definition
+FROM pg_catalog.pg_constraint
+WHERE conrelid = pg_catalog.to_regclass('public.quickbooks_tokens');
+SELECT relrowsecurity
+FROM pg_catalog.pg_class
+WHERE oid = pg_catalog.to_regclass('public.quickbooks_tokens');
+SELECT polname, polcmd
+FROM pg_catalog.pg_policy
+WHERE polrelid = pg_catalog.to_regclass('public.quickbooks_tokens');
+SELECT pg_catalog.to_regprocedure('public.claim_quickbooks_refresh(text)') AS claim,
+       pg_catalog.to_regprocedure('public.finish_quickbooks_refresh(text,uuid,text,text,text,timestamptz)') AS finish;
+ROLLBACK;
+```
+
+Before applying 02100, expect the existing token columns, timestamptz expiry, uniqueness on realm_id, RLS enabled, no new lease columns, and both RPC names resolving to null. Stop on schema drift or a partial installation. After separate authorization and application, expect the added columns and lease-pair check, both RPCs, unchanged existing RLS and token row counts, and denied function execution for anon and authenticated. Confirm these grants from catalog metadata before testing with Intuit. Keep the second sandbox company's queue inactive until its approved realm has been configured and its isolation test passes.
+
+[Review-branch CI 47518166253](https://github.com/striki18/booktsall/actions/runs/47518166253) passed all seven jobs for 17d57fc. Both native RapidOCR jobs exercised the default worker realm, a synthetic authorized second realm, unlisted-realm denial, and production-mode denial before the offline recognition checks. Local verification on that tree passed 563 tests across 75 files, zero-warning ESLint, TypeScript, production build and Git diff checks. The production dependency audit and changed-commit secret scan also passed in CI. The two-company test is still awaiting an actual second authorized sandbox company.
