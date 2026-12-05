@@ -651,3 +651,7 @@ Commercial cutover inputs remain grouped: a fresh signed-in sandbox session and 
 | Retention and release | Approve audit-type templates separately from the existing placeholder. Choose company data, package and event retention, backup retention and legal review owner. Obtain independent revocation confirmation from the historical project owner and Intuit production assessment for the approved URLs. Marketplace listing remains a separate step. |
 
 Local verification for this batch: 558 tests across 75 files, TypeScript, zero-warning ESLint, production build, full and production npm audits, and Git diff checks passed.
+
+Follow-up runtime evidence: the bounded token metadata retry returned HTTP 200 with future expiry. One read-only CompanyInfo call on the Intuit sandbox host then returned HTTP 200 with a CompanyInfo object for the expected realm. This replaces the earlier unknown metadata result for the time of the check. The test did not invoke automatic refresh or make a QuickBooks write.
+
+CI 47515524233 passed application, audits, secret scan and disposable PostgreSQL recovery but failed both worker jobs. The local runner check inherited the HTTP worker key without a service URL, producing the expected partial-configuration error. The workflow now scopes the generated HTTP worker key to the later HTTP smoke and leaves the durable runner on local OCR.
