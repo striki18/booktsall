@@ -90,6 +90,16 @@ jobs:
               INTUIT_REALM_ID=9341458707866620 SUPABASE_SERVICE_ROLE_KEY=fixture-only \
               ZEVIDT_QBO_TOKEN_KEY=$(od -An -N32 -tx1 /dev/urandom | tr -d " \n") \
               node scripts/ocr/run-evidence-jobs.mjs --check-config
+            export NEXT_PUBLIC_SUPABASE_URL=https://ozruxywdztetkpykmvmh.supabase.co
+            export SUPABASE_SERVICE_ROLE_KEY=fixture-only
+            export ZEVIDT_QBO_TOKEN_KEY=$(od -An -N32 -tx1 /dev/urandom | tr -d " \n")
+            INTUIT_REALM_ID=1000000001 ZEVIDT_SANDBOX_WORKER_REALMS=9341458707866620,1000000001 \
+              node scripts/ocr/run-evidence-jobs.mjs --check-config
+            if INTUIT_REALM_ID=1000000002 ZEVIDT_SANDBOX_WORKER_REALMS=9341458707866620,1000000001 \
+              node scripts/ocr/run-evidence-jobs.mjs --check-config; then exit 1; fi
+            if INTUIT_ENVIRONMENT=production INTUIT_REALM_ID=9341458707866620 \
+              node scripts/ocr/run-evidence-jobs.mjs --check-config; then exit 1; fi
+            unset NEXT_PUBLIC_SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY ZEVIDT_QBO_TOKEN_KEY
             export ZEVIDT_OCR_SERVICE_KEY=$(od -An -N32 -tx1 /dev/urandom | tr -d " \n")
             for boot in initial restarted; do
             echo "Worker smoke: $boot"

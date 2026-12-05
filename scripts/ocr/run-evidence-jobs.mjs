@@ -1,8 +1,15 @@
 import { registerHooks } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 
-if (process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, '') !== 'https://ozruxywdztetkpykmvmh.supabase.co' ||
-    process.env.INTUIT_REALM_ID !== '9341458707866620') throw new Error('Unexpected Booktsall sandbox target');
+const workerRealm = process.env.INTUIT_REALM_ID;
+const approvedRealms = (process.env.ZEVIDT_SANDBOX_WORKER_REALMS ?? '9341458707866620')
+  .split(',').map((realm) => realm.trim());
+if (
+  process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, '') !== 'https://ozruxywdztetkpykmvmh.supabase.co' ||
+  (process.env.INTUIT_ENVIRONMENT ?? 'sandbox') !== 'sandbox' ||
+  !approvedRealms.every((realm) => /^\d+$/.test(realm)) ||
+  !approvedRealms.includes(workerRealm)
+) throw new Error('Unexpected Booktsall sandbox target');
 
 if (!/^[a-f0-9]{64}$/i.test(process.env.ZEVIDT_QBO_TOKEN_KEY ?? '')) {
   throw new Error('The evidence worker needs the same QBO token-protection key as the application');
@@ -30,6 +37,7 @@ let stopping = false;
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { stopping = true; });
 
 async function processJob(job) {
+  if (job.realm_id !== workerRealm) throw new Error('Unexpected company scope');
   let lostLease = false;
   async function renew() {
     const { data, error } = await supabaseAdmin.rpc('renew_direct_inbox_processing_job', { p_lease: job.lease_id });
@@ -39,7 +47,6 @@ async function processJob(job) {
   const heartbeat = setInterval(() => void renew().catch(() => { lostLease = true; }), 30_000);
   let succeeded = false;
   try {
-    if (job.realm_id !== process.env.INTUIT_REALM_ID) throw new Error('Unexpected company scope');
     const { data: collection, error } = await supabaseAdmin.from('collection_requests')
       .select('id').eq('id', job.collection_request_id).eq('realm_id', job.realm_id).maybeSingle();
     if (error || !collection) throw new Error('Collection scope could not be verified');
@@ -65,7 +72,7 @@ async function processJob(job) {
 const once = process.argv.includes('--once');
 while (!stopping) {
   try {
-    const { data, error } = await supabaseAdmin.rpc('claim_direct_inbox_processing_job', { p_realm: process.env.INTUIT_REALM_ID });
+    const { data, error } = await supabaseAdmin.rpc('claim_direct_inbox_processing_job', { p_realm: workerRealm });
     if (error) throw new Error('Job lookup failed');
     if (data?.length) await processJob(data[0]);
     else if (!once) await delay(5_000);
