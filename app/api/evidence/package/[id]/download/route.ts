@@ -36,15 +36,16 @@ export async function GET(request: NextRequest) {
   // 2. Verify package exists and retrieve zip_path and status.
   const { data: pkg, error: pkgError } = await authenticatedSupabase
     .from('evidence_packages')
-    .select('id, engagement_id, status, zip_path')
+    .select('id, engagement_id, generated_package_id, status, zip_path')
     .eq('id', id)
     .single();
   if (pkgError || !pkg) {
     return NextResponse.json({ error: 'Package not found' }, { status: 404 });
   }
 
+  let realmId: string;
   try {
-    await requireOwnedEngagement(pkg.engagement_id);
+    ({ realmId } = await requireOwnedEngagement(pkg.engagement_id));
   } catch (error) {
     const status = ownershipErrorStatus(error);
     return NextResponse.json({ error: status === 401 ? 'Authentication required' : status === 403 ? 'Forbidden' : 'Ownership check failed' }, { status: status ?? 500 });
@@ -59,6 +60,16 @@ export async function GET(request: NextRequest) {
     // Instrumentation: log missing zip_path error with package details
     console.error('Package ZIP path missing');
     return NextResponse.json({ error: 'Package zip path missing' }, { status: 500 });
+  }
+
+  const runId = pkg.generated_package_id;
+  const prefix = `packages/${realmId}/${runId}/`;
+  const objectName = pkg.zip_path.startsWith(prefix) ? pkg.zip_path.slice(prefix.length) : '';
+  const isScopedPath = runId
+    ? uuidRegex.test(runId) && /^[^/\\]+\.zip$/i.test(objectName)
+    : pkg.zip_path === `evidence/${id}.zip`;
+  if (!isScopedPath) {
+    return NextResponse.json({ error: 'Package file is not available' }, { status: 409 });
   }
 
   // 5. Generate signed URL.
@@ -77,5 +88,5 @@ export async function GET(request: NextRequest) {
     packageId: pkg.id,
     downloadUrl: signedData.signedUrl,
     expiresIn: 600,
-  });
+  }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

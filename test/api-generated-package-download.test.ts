@@ -31,8 +31,8 @@ describe('generated package download authorization', () => {
     expect(mocks.download).not.toHaveBeenCalled();
   });
 
-  it('never signs a hosted path outside the authorized package folder', async () => {
-    vi.stubEnv('VERCEL', '1');
+  it.each(['0', '1'])('rejects an out-of-scope package path before Storage (VERCEL=%s)', async (vercel) => {
+    vi.stubEnv('VERCEL', vercel);
     mocks.single.mockResolvedValue({ data: { id: packageId, realm_id: 'realm-1', status: 'complete', zip_path: 'packages/another-company/package.zip', filename: 'package.zip' }, error: null });
     const response = await GET(new Request(`http://localhost/api/download?packageId=${packageId}`) as never);
     expect(response.status).toBe(409);
@@ -45,6 +45,7 @@ describe('generated package download authorization', () => {
     const bytes = Buffer.from(await response.arrayBuffer());
     expect(response.status).toBe(200);
     expect(bytes.toString()).toBe('zip-bytes');
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store');
     expect(mocks.storageFrom).toHaveBeenCalledWith('evidence');
     expect(mocks.download).toHaveBeenCalledWith(`packages/realm-1/${packageId}/package.zip`);
   });

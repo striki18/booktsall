@@ -39,13 +39,13 @@ export async function GET(request: NextRequest) {
       if (pkg.status !== 'complete' && pkg.status !== 'partial') return NextResponse.json({ error: 'Package is not ready for download' }, { status: 409 });
       if (!pkg.zip_path) return NextResponse.json({ error: 'Package file is not available' }, { status: 409 });
 
+      const prefix = `packages/${realmId}/${packageId}/`;
+      const objectName = pkg.zip_path.startsWith(prefix) ? pkg.zip_path.slice(prefix.length) : '';
+      if (!objectName || /[\\/]/.test(objectName) || objectName === '.' || objectName === '..') {
+        return NextResponse.json({ error: 'Package file is not available' }, { status: 409 });
+      }
       const bucket = supabaseAdmin.storage.from('evidence');
       if (process.env.VERCEL === '1') {
-        const prefix = `packages/${realmId}/${packageId}/`;
-        const objectName = pkg.zip_path.startsWith(prefix) ? pkg.zip_path.slice(prefix.length) : '';
-        if (!objectName || /[\\/]/.test(objectName) || objectName === '.' || objectName === '..') {
-          return NextResponse.json({ error: 'Package file is not available' }, { status: 409 });
-        }
         const { data, error: signingError } = await bucket.createSignedUrl(pkg.zip_path, 60, { download: pkg.filename });
         if (signingError || !data?.signedUrl) return NextResponse.json({ error: 'Package file not found in storage' }, { status: 404 });
         return new NextResponse(null, {
@@ -62,6 +62,7 @@ export async function GET(request: NextRequest) {
           'Content-Type': 'application/zip',
           'Content-Disposition': `attachment; filename="${pkg.filename}"`,
           'Content-Length': buffer.length.toString(),
+          'Cache-Control': 'private, no-store',
         },
       });
     } catch (error) {

@@ -148,3 +148,28 @@ describe('legacy evidence retained archive', () => {
     expect(mocks.storageSignedUrl).toHaveBeenCalledWith('private/doc.pdf', 600);
   });
 });
+describe('legacy package Storage binding', () => {
+  const id = '123e4567-e89b-42d3-a456-426614174000';
+  const runId = '123e4567-e89b-42d3-a456-426614174001';
+
+  it.each([
+    [null, 'evidence/123e4567-e89b-42d3-a456-426614174000.zip', 200],
+    [runId, 'packages/realm-1/123e4567-e89b-42d3-a456-426614174001/package.zip', 200],
+    [null, 'evidence/123e4567-e89b-42d3-a456-426614174002.zip', 409],
+    [runId, 'packages/realm-2/123e4567-e89b-42d3-a456-426614174001/package.zip', 409],
+    [runId, 'packages/realm-1/123e4567-e89b-42d3-a456-426614174002/package.zip', 409],
+  ])('checks the package and company binding before signing (%s, %s)', async (generatedId, zipPath, status) => {
+    mocks.requireOwnedEngagement.mockResolvedValue({ realmId: 'realm-1' });
+    mocks.supabaseSingle.mockResolvedValue({ data: { id, engagement_id: 'engagement-1', generated_package_id: generatedId, status: 'ready', zip_path: zipPath }, error: null });
+    mocks.storageSignedUrl.mockResolvedValue({ data: { signedUrl: 'https://example.test/package.zip' }, error: null });
+
+    const response = await downloadPackage(new Request('http://localhost/api/evidence/package/' + id + '/download') as never);
+
+    expect(response.status).toBe(status);
+    if (status === 200) {
+      expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+      expect(mocks.storageSignedUrl).toHaveBeenCalledWith(zipPath, 600);
+    }
+    else expect(mocks.storageFrom).not.toHaveBeenCalled();
+  });
+});
