@@ -527,3 +527,48 @@ PASS at the authentication boundary. After user reauthorization, the NEW Supabas
 The Windows runner already had RapidOCR 3.9.2, ONNX Runtime 1.29.0 and Pillow 12.3.0. The normal PowerShell worker launch succeeded on loopback port 8788 with a process-only test key. Health returned HTTP 200 and reported only RapidOCR. The existing app login returned HTTP 200. The worker test instance has not been connected to the existing app.
 
 A fresh synthetic receipt passed the actual local application OCR, extraction and matching code with network access disabled in that process. The expected reference, date and total were extracted. The supplied exact transaction matched and the altered-amount fixture did not auto-match. This verifies the Windows runtime, whose dependency versions differ from the separately tested pilot image. No upload, persisted evidence review, signed application download or QuickBooks operation was run. The previously verified access token is past its recorded expiry; a fresh metadata probe timed out, so current OAuth status is unverified.
+
+### v4 audit reconciliation — December 5, 2026
+
+The v4 report inspected ef4d615. This reconciliation starts from verified review tip 981b8d6 and records the engineering changes at c11b0be. Existing OCR evidence stays synthetic, and RapidOCR and matching rules were unchanged. The local browser previously rendered the login and rejected a synthetic invalid inbox token. That narrow browser check did not establish full acceptance. The published pilot branch remains isolated from main.
+
+| v4 item | Disposition and evidence |
+| --- | --- |
+| 1. Historical credentials | BLOCKED for independent revocation proof. Redacted history previously flagged two OLD-project values and one synthetic CI fixture. The protected OLD project was not contacted. Provider-side confirmation for both historical values remains an owner task. |
+| 2. Merge strategy | Deferred by instruction. Main and experimental branches were left alone. |
+| 3. Hosted pilot | BLOCKED on authorized hosting and worker availability. OCI Always Free remains a candidate, with capacity unverified. |
+| 4. Legacy migration | BLOCKED on separate approval. Follow the snapshot, continuity, link reissue and rollback rehearsal above. No live migration or key rotation occurred. |
+| 5. QBO host | Fixed locally. Ten executable Accounting API references and one comment came from scattered sandbox literals. One allowlisted server setting now selects the Intuit sandbox or production origin, with sandbox as default and invalid values rejected. The OAuth consent and token-exchange URLs are separate shared Intuit services. No production request was sent. |
+| 6. Full sandbox acceptance | BLOCKED. Previous NEW Storage signed read and one-byte integrity rejection are documented above. A complete browser session backed by the queue and a fresh QBO sandbox token is still needed. The last verified token is past expiry. |
+| 7. Amount-due and date review rate | Intentional review policy. Explicit invoice totals parse, outstanding-only figures stay unset, and ambiguous date order stays unresolved. Measure review cost on a consented corpus. |
+| 8. Operations | Partial. Disposable queue recovery and worker health already pass. Hosted log destination, alert routing, queue age monitoring and pilot snapshot restore require a real test host. |
+| 9. Security controls | Existing realm quotas/file limits retained. Added streaming multipart and 8 KiB direct-upload JSON ceilings, fixed stale whole-object metadata updates, and emitted fixed-category auth-denial events without identifiers. CSP enforces framing, base URI and object restrictions. Script CSP runs report-only pending hydration and hosted configuration checks. Distributed per-IP/bot controls, malware screening and hosted audit retention remain open. |
+| 10. Production branch CI | Review CI verified separately. Main merge and branch protection changes are out of scope. |
+| 11. Dependencies | Windows full and production audit report zero. Vitest 4.1.12 removes the old Vitest/Vite/tinypool graph, scoped transitive updates resolve ESLint and stylesheet advisories, and AdmZip 0.6.1 patches the test ZIP utility. Original ESLint config version retained after a trial upgrade added unrelated navigation warnings. No forced audit fix or rule suppression. |
+| 12. Aliases and vendor normalization | Deferred. Distinct companies must remain distinct; no wider equivalence was added. |
+| 13. Direction, reference-less receipts, clearing | Existing side-aware counterparty extraction stays active. Reference-less receipts stay in review. Explicit pre-filter, one-click improvements and clearing workflows deferred. |
+| 14. Advanced transaction coverage | Deferred for unsupported multi-document/split cases, rare journal/payroll/transfer workflows, drift and scale. Existing credit/refund safeguards unchanged. |
+| 15. Package proof | Package seal, sign-off and client exceptions exist. Fuller export proof/provenance and reviewer scope presentation remain subject to the product scope; hosted verification pending. |
+| 16. Firm and mobile UX | Existing flows retained. Bulk workflow expansion, onboarding/notifications, PBC and mobile resumable improvements deferred. |
+| 17. Commercial features | Billing, credits, team roles, pricing, support and cost tracking deferred. |
+| 18. Intuit production | External: production review, developer access, production OAuth, listing and approval. Sandbox remains configured. |
+| 19. Legal and privacy | Deferred for owner and legal review. |
+| 20. Real-document accuracy | BLOCKED on a consented, independently labelled corpus. No repeated synthetic OCR benchmark or real-world accuracy claim. |
+| 21. Isolation and browser checks | Two-company sandbox acceptance blocked by the second authorized company. Committed Playwright fixture checks exercise register error/retry and public ZIP verification, with browser evidence recorded separately from live tests. |
+| 22. Hygiene | Removed 16 unreferenced scratch/starter artifacts and unused dotenv, form-data, pg, ts-node and the unused Playwright test wrapper. Kept Playwright as a development dependency for the actual browser checks. Applied migration filenames, historic docs and agent instructions preserved. |
+| 23. Size and logging | Redacted attachment failure details and ZIP file paths from console output. Remaining aggregate/status logs reviewed in the touched paths. Broad file splitting and documentation consolidation deferred to avoid unrelated behavior changes. |
+| 24. Firm interviews | External and deferred. |
+| 25. First paying use case | External and deferred. |
+| 26. Competitive validation | External and deferred. |
+
+Dependency discrepancy: Linux baseline CI 47480394135 failed on the earlier minimatch 11.0.8 override. A fresh Windows audit of the same pre-change lock also reproduced three low entries for one advisory, [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w), propagating through readdir-glob and archiver. The earlier Windows result of zero was not reproducible against the current advisory feed. A platform-specific package difference was not established. Both scoped minimatch paths now use 11.0.10. Current clean Windows/Linux production audit runs are in [47483314762](https://github.com/striki18/booktsall/actions/runs/47483314762).
+
+#### Repeatable browser acceptance
+
+1. Use an isolated sandbox app and NEW project. Record the review SHA and OCR health. Sign in, reload, choose the authorized company and verify company switching against a second authorized account. A foreign company or object request must fail without showing its data.
+2. Open a valid client inbox URL in a clean browser profile. Upload a synthetic PDF and an image. Confirm a single private object and job per submission, reject an invalid/expired link and oversized input, and verify a duplicate completion cannot create another evidence item. Exercise a recoverable upload failure and verify retry.
+3. For a receipt carrying an intentionally ambiguous reference, verify OCR field output and review requirement. Confirm a reviewer decision within the active company, reload, and verify it persists. With explicit approval only, separately verify that the first conclusive sandbox attachment is read back on the intended QuickBooks transaction.
+4. Generate a package from that evidence. Verify the register, counts, manifest, signed download and immutable prior version. The browser verifier should accept the original ZIP and reject the copy after changing a byte. Inspect runtime and browser logs for sensitive data and CSP violations. Keep object names, tokens and signed URLs out of shared logs.
+5. Interrupt a disposable worker between claim and completion. After lease expiry confirm the replacement finishes once, stale completion is rejected, and package output reflects the persisted decision.
+
+Verification at c11b0be: [pilot CI 47483314762](https://github.com/striki18/booktsall/actions/runs/47483314762) passed all seven jobs. Ubuntu application CI passed 548 tests across 75 files, TypeScript, production build, ESLint with zero warnings, full npm audit, and isolated Chromium register checks. The browser accepted the original ZIP and rejected a one-byte modification under the new headers. Fresh production-only installs on Windows and Ubuntu both reported zero findings. The redacted changed-commit scan was clean. Queue and native RapidOCR smoke ran as ordinary CI gates, without retesting the OCR accuracy corpus. The new checks leave the authenticated live browser journey open.
