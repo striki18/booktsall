@@ -4,7 +4,7 @@
  */
 import { quickBooksApiOrigin } from './quickbooks-environment';
 import { supabaseAdmin } from './supabase-admin';
-import { withApiRetry, withDownloadRetry } from './retry';
+import { sleep, withApiRetry, withDownloadRetry } from './retry';
 import { protectQboToken, qboTokenEncryptionKey, unprotectQboToken } from './qbo-token-protection';
 
 interface QuickBooksTokenInput {
@@ -95,9 +95,8 @@ export async function storeToken(tokenData: QuickBooksTokenInput, realmId: strin
   memoryCache = { ...tokenData, realm_id: realmId, expires_at: expiresAt };
 }
 
-/** Refresh the access token using the stored refresh token. */
-export async function refreshAccessToken(refreshToken: string, realmId: string) {
-  qboTokenEncryptionKey();
+/** Exchange once because a lost response may follow provider-side rotation. */
+async function exchangeRefreshToken(refreshToken: string) {
   const tokenUrl = 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer';
   const basicAuth = Buffer.from(
     `${process.env.INTUIT_CLIENT_ID}:${process.env.INTUIT_CLIENT_SECRET}`
@@ -131,12 +130,76 @@ export async function refreshAccessToken(refreshToken: string, realmId: string) 
       !Number.isSafeInteger(data.expires_in) || data.expires_in <= 0) {
     throw new Error('Invalid QuickBooks token refresh response');
   }
-  await storeToken({
+  return {
     access_token: data.access_token,
     refresh_token: data.refresh_token,
     expires_in: data.expires_in,
-  }, realmId);
-  return data.access_token;
+  };
+}
+
+/** A shared database lease fences refresh on every configured app/worker replica. */
+export async function refreshAccessToken(refreshToken: string, realmId: string) {
+  const key = qboTokenEncryptionKey();
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+    const replacement = await exchangeRefreshToken(refreshToken);
+    await storeToken(replacement, realmId);
+    return replacement.access_token;
+  }
+
+  const deadline = Date.now() + 5_000;
+  do {
+    const { data: claim, error } = await supabaseAdmin.rpc('claim_quickbooks_refresh', { p_realm: realmId });
+    if (error) throw new Error('QuickBooks refresh coordination unavailable');
+    if (claim?.status === 'fresh') {
+      const stored = await getStoredToken(realmId);
+      if (stored && Date.parse(String(stored.expires_at)) > Date.now()) return stored.access_token;
+      throw new Error('QuickBooks replacement token unavailable');
+    }
+    if (claim?.status === 'reconnect') throw new Error('Reconnect QuickBooks to recover authorization');
+    if (claim?.status === 'backoff') throw new Error('QuickBooks refresh rate limited; try again shortly');
+    if (claim?.status === 'busy') {
+      await sleep(250);
+      continue;
+    }
+    if (claim?.status !== 'claimed' ||
+        typeof claim.lease !== 'string' || typeof claim.refreshToken !== 'string') {
+      throw new Error('QuickBooks refresh claim unavailable');
+    }
+
+    const binding = { p_realm: realmId, p_lease: claim.lease };
+    try {
+      const replacement = await exchangeRefreshToken(unprotectQboToken(claim.refreshToken, realmId, 'refresh_token', key));
+      const save = {
+        ...binding,
+        p_outcome: 'saved',
+        p_access_token: protectQboToken(replacement.access_token, realmId, 'access_token', key),
+        p_refresh_token: protectQboToken(replacement.refresh_token, realmId, 'refresh_token', key),
+        p_expires_at: new Date(Date.now() + replacement.expires_in * 1000).toISOString(),
+      };
+      for (let attempt = 0; attempt < 2; attempt++) {
+        // Retry only the fenced database save with the exact same bytes.
+        const result = await Promise.resolve(supabaseAdmin.rpc('finish_quickbooks_refresh', save)).catch(() => null);
+        if (result?.data === true && !result.error) return replacement.access_token;
+        if (result?.data === false && !result.error) {
+          // A committed save with a lost response, or a fresh reconnect, clears the lease.
+          const stored = await getStoredToken(realmId);
+          if (stored && Date.parse(String(stored.expires_at)) > Date.now() + 60_000) return stored.access_token;
+          break;
+        }
+      }
+      throw new Error('QuickBooks refresh could not be saved');
+    } catch (error) {
+      const outcome = error instanceof Error && 'status' in error && error.status === 429 ? 'rate_limited' : 'uncertain';
+      // If even this fails, expiry of the durable lease requires explicit reconnect.
+      await Promise.resolve(supabaseAdmin.rpc('finish_quickbooks_refresh', {
+        ...binding, p_outcome: outcome,
+      })).catch(() => null);
+      throw new Error(outcome === 'rate_limited'
+        ? 'QuickBooks refresh rate limited; try again shortly'
+        : 'QuickBooks refresh could not be confirmed; reconnect if it persists');
+    }
+  } while (Date.now() < deadline);
+  throw new Error('QuickBooks refresh in progress; retry shortly');
 }
 
 /** Get a valid access token, refreshing if needed. */

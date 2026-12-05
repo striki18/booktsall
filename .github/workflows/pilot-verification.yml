@@ -192,3 +192,69 @@ jobs:
           END $$;
           SQL
           echo 'PASS committed lease survived PostgreSQL restart, only the new lease could finish'
+      - name: Fence QuickBooks refresh across PostgreSQL sessions and restart
+        run: |
+          sql() { docker exec -i ocr-queue psql -X -v ON_ERROR_STOP=1 -U postgres "$@"; }
+          sql < supabase/migrations/20260718015417_create_quickbooks_tokens.sql
+          sql < supabase/migrations/20260718020000_alter_quickbooks_tokens_expires_at.sql
+          sql < supabase/migrations/20261114002100_coordinate_quickbooks_refresh.sql
+          sql <<'SQL'
+          INSERT INTO quickbooks_tokens(realm_id,access_token,refresh_token,expires_at)
+          VALUES ('first','access-fixture','refresh-fixture',now()), ('second','other-access','other-refresh',now());
+          SQL
+          sql -Atq -c "SELECT claim_quickbooks_refresh('first')->>'status'" > "$RUNNER_TEMP/qbo-claim-a" &
+          claimant=$!
+          sql -Atq -c "SELECT claim_quickbooks_refresh('first')->>'status'" > "$RUNNER_TEMP/qbo-claim-b"
+          wait "$claimant"
+          test "$(sort "$RUNNER_TEMP/qbo-claim-a" "$RUNNER_TEMP/qbo-claim-b" | paste -sd ',')" = "busy,claimed"
+          docker restart ocr-queue
+          for attempt in $(seq 1 40); do
+            if docker exec ocr-queue pg_isready -h 127.0.0.1 -U postgres >/dev/null; then break; fi
+            sleep 1
+          done
+          sql <<'SQL'
+          DO $$
+          DECLARE lease uuid; next_lease uuid;
+          BEGIN
+            IF has_function_privilege('anon','claim_quickbooks_refresh(text)','EXECUTE')
+              OR has_function_privilege('authenticated','claim_quickbooks_refresh(text)','EXECUTE')
+              OR has_function_privilege('authenticated','finish_quickbooks_refresh(text,uuid,text,text,text,timestamptz)','EXECUTE')
+              OR NOT has_function_privilege('service_role','claim_quickbooks_refresh(text)','EXECUTE')
+              OR NOT has_function_privilege('service_role','finish_quickbooks_refresh(text,uuid,text,text,text,timestamptz)','EXECUTE')
+              THEN RAISE EXCEPTION 'Refresh grants are incorrect'; END IF;
+            IF claim_quickbooks_refresh('first')->>'status' <> 'busy' THEN RAISE EXCEPTION 'Lease lost on restart'; END IF;
+            SELECT refresh_lease_id INTO STRICT lease FROM quickbooks_tokens WHERE realm_id='first';
+            IF finish_quickbooks_refresh('second',lease,'uncertain') OR finish_quickbooks_refresh('first',lease,'saved')
+              THEN RAISE EXCEPTION 'Invalid completion accepted'; END IF;
+            BEGIN
+              IF NOT finish_quickbooks_refresh('first',lease,'saved','new-access','new-refresh',now()+interval '1 hour')
+                THEN RAISE EXCEPTION 'Initial save refused'; END IF;
+              RAISE SQLSTATE 'ZT001';
+            EXCEPTION WHEN SQLSTATE 'ZT001' THEN NULL;
+            END;
+            IF NOT finish_quickbooks_refresh('first',lease,'saved','new-access','new-refresh',now()+interval '1 hour')
+              THEN RAISE EXCEPTION 'Save retry refused'; END IF;
+            IF claim_quickbooks_refresh('first')->>'status' <> 'fresh'
+              OR (SELECT refresh_token FROM quickbooks_tokens WHERE realm_id='first') <> 'new-refresh'
+              OR finish_quickbooks_refresh('first',lease,'uncertain')
+              THEN RAISE EXCEPTION 'Fenced persistence or retry failed'; END IF;
+            SELECT (claim_quickbooks_refresh('second')->>'lease')::uuid INTO lease;
+            IF NOT finish_quickbooks_refresh('second',lease,'rate_limited')
+              THEN RAISE EXCEPTION 'Could not record provider backoff'; END IF;
+            IF claim_quickbooks_refresh('second')->>'status' <> 'backoff'
+              THEN RAISE EXCEPTION 'Provider backoff bypassed'; END IF;
+            UPDATE quickbooks_tokens SET refresh_retry_after=now()-interval '1 second' WHERE realm_id='second';
+            SELECT (claim_quickbooks_refresh('second')->>'lease')::uuid INTO next_lease;
+            IF next_lease IS NULL OR next_lease = lease THEN RAISE EXCEPTION 'Retry lease invalid'; END IF;
+            UPDATE quickbooks_tokens SET refresh_lease_until=now()-interval '1 second' WHERE realm_id='second';
+            IF finish_quickbooks_refresh('second',next_lease,'saved','another-access','another-refresh',now()+interval '1 hour')
+              THEN RAISE EXCEPTION 'Expired lease could write'; END IF;
+            IF claim_quickbooks_refresh('second')->>'status' <> 'reconnect'
+              THEN RAISE EXCEPTION 'Expired lease did not require reconnect'; END IF;
+            IF claim_quickbooks_refresh('second')->>'status' <> 'reconnect'
+              THEN RAISE EXCEPTION 'Abandoned exchange was replayable'; END IF;
+            UPDATE quickbooks_tokens SET access_token='reconnected-access',refresh_token='reconnected-refresh',expires_at=now()+interval '1 hour' WHERE realm_id='second';
+            IF claim_quickbooks_refresh('second')->>'status' <> 'fresh' THEN RAISE EXCEPTION 'Reconnect did not reset coordination'; END IF;
+          END $$;
+          SQL
+          echo 'PASS independent sessions, restart, failed-save retry, backoff, lease fencing, grants and reconnect'

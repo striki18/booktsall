@@ -1,7 +1,7 @@
 import { quickBooksApiOrigin } from '../lib/quickbooks-environment';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const database = vi.hoisted(() => ({ from: vi.fn() }));
+const database = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
 vi.mock('../lib/supabase-admin', () => ({ supabaseAdmin: database }));
 
 import { getCompanyInfo, getTransactionReport, getAccessToken, getTransactionById, getTransactions, normalizeAttachables, refreshAccessToken, storeToken } from '../lib/quickbooks';
@@ -11,6 +11,7 @@ beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', '');
   vi.stubEnv('NODE_ENV', 'test');
   vi.stubGlobal('fetch', vi.fn());
+  database.rpc.mockReset();
   vi.spyOn(console, 'log').mockImplementation(() => undefined);
 });
 
@@ -22,6 +23,11 @@ it('does not repeat a successful Intuit exchange when token persistence fails', 
   const writeError = Object.assign(new Error('Storage unavailable'), { code: 'ECONNRESET' });
   const write = vi.fn().mockResolvedValue({ error: writeError });
   database.from.mockReturnValue({ upsert: write });
+  database.rpc.mockImplementation(async (method, params) => {
+    if (method === 'claim_quickbooks_refresh') return { data: { status: 'claimed', lease: 'fixture-lease', refreshToken: 'fixture-original' }, error: null };
+    if (params.p_outcome === 'saved') return write();
+    return { data: true, error: null };
+  });
   vi.mocked(fetch).mockImplementation(async () => Response.json({
     access_token: 'fixture-access', refresh_token: 'fixture-rotated', expires_in: 3600,
   }));
@@ -30,7 +36,10 @@ it('does not repeat a successful Intuit exchange when token persistence fails', 
     await vi.runAllTimersAsync();
     expect(await result).toBeInstanceOf(Error);
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(write).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(database.rpc).toHaveBeenCalledWith('finish_quickbooks_refresh', {
+      p_realm: 'refresh-realm', p_lease: 'fixture-lease', p_outcome: 'uncertain',
+    });
   } finally {
     database.from.mockReset();
     vi.useRealTimers();
@@ -170,4 +179,101 @@ it('only accepts the two Intuit Accounting API environments', () => {
   expect(quickBooksApiOrigin('sandbox')).toBe('https://sandbox-quickbooks.api.intuit.com');
   expect(quickBooksApiOrigin('production')).toBe('https://quickbooks.api.intuit.com');
   expect(() => quickBooksApiOrigin('https://example.invalid')).toThrow('INTUIT_ENVIRONMENT');
+});
+
+describe('QuickBooks refresh across replicas', () => {
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://fixture.invalid');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'fixture-only');
+    vi.stubEnv('ZEVIDT_QBO_TOKEN_KEY', '');
+    database.from.mockReset();
+  });
+
+  it('lets a second caller read the winner without exchanging its stale token', async () => {
+    let claimed = false;
+    let saved = false;
+    database.rpc.mockImplementation(async (method) => {
+      if (method === 'finish_quickbooks_refresh') {
+        saved = true;
+        return { data: true, error: null };
+      }
+      if (saved) return { data: { status: 'fresh' }, error: null };
+      if (claimed) return { data: { status: 'busy' }, error: null };
+      claimed = true;
+      return { data: { status: 'claimed', lease: 'winner', refreshToken: 'stored-value' }, error: null };
+    });
+    const query = {
+      select: () => query, eq: () => query, order: () => query, limit: () => query,
+      single: async () => ({ data: {
+        realm_id: 'fixture-realm', access_token: 'updated-access', refresh_token: 'updated-refresh',
+        expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+      }, error: null }),
+    };
+    database.from.mockReturnValue(query);
+    vi.mocked(fetch).mockResolvedValue(Response.json({
+      access_token: 'updated-access', refresh_token: 'updated-refresh', expires_in: 3600,
+    }));
+    await expect(Promise.all([
+      refreshAccessToken('outdated-value', 'fixture-realm'),
+      refreshAccessToken('outdated-value', 'fixture-realm'),
+    ])).resolves.toEqual(['updated-access', 'updated-access']);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+      body: expect.stringContaining('refresh_token=stored-value'),
+    }));
+  });
+
+  it('retries a transient save error with the same lease and response', async () => {
+    database.rpc
+      .mockResolvedValueOnce({ data: { status: 'claimed', lease: 'winner', refreshToken: 'stored-value' }, error: null })
+      .mockResolvedValueOnce({ data: null, error: new Error('temporary') })
+      .mockResolvedValueOnce({ data: true, error: null });
+    vi.mocked(fetch).mockResolvedValue(Response.json({
+      access_token: 'updated-access', refresh_token: 'updated-refresh', expires_in: 3600,
+    }));
+    await expect(refreshAccessToken('outdated-value', 'fixture-realm')).resolves.toBe('updated-access');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(database.rpc.mock.calls[1]).toEqual(database.rpc.mock.calls[2]);
+  });
+
+  it('reads back a committed replacement if the save response was lost', async () => {
+    const query = {
+      select: () => query, eq: () => query, order: () => query, limit: () => query,
+      single: async () => ({ data: {
+        realm_id: 'fixture-realm', access_token: 'updated-access', refresh_token: 'updated-refresh',
+        expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+      }, error: null }),
+    };
+    database.from.mockReturnValue(query);
+    database.rpc
+      .mockResolvedValueOnce({ data: { status: 'claimed', lease: 'winner', refreshToken: 'stored-value' }, error: null })
+      .mockRejectedValueOnce(new Error('connection dropped after commit'))
+      .mockResolvedValueOnce({ data: false, error: null });
+    vi.mocked(fetch).mockResolvedValue(Response.json({
+      access_token: 'updated-access', refresh_token: 'updated-refresh', expires_in: 3600,
+    }));
+    await expect(refreshAccessToken('outdated-value', 'fixture-realm')).resolves.toBe('updated-access');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(database.rpc).toHaveBeenCalledTimes(3);
+  });
+
+  it('records a provider rate limit without repeating the exchange', async () => {
+    database.rpc
+      .mockResolvedValueOnce({ data: { status: 'claimed', lease: 'winner', refreshToken: 'stored-value' }, error: null })
+      .mockResolvedValueOnce({ data: true, error: null })
+      .mockResolvedValueOnce({ data: { status: 'backoff' }, error: null });
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 429 }));
+    await expect(refreshAccessToken('outdated-value', 'fixture-realm')).rejects.toThrow('rate limited');
+    await expect(refreshAccessToken('outdated-value', 'fixture-realm')).rejects.toThrow('rate limited');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(database.rpc).toHaveBeenCalledWith('finish_quickbooks_refresh', {
+      p_realm: 'fixture-realm', p_lease: 'winner', p_outcome: 'rate_limited',
+    });
+  });
+
+  it('fails before Intuit when coordination is unavailable', async () => {
+    database.rpc.mockResolvedValue({ data: null, error: new Error('RPC missing') });
+    await expect(refreshAccessToken('outdated-value', 'fixture-realm')).rejects.toThrow('coordination unavailable');
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });
