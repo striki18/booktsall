@@ -70,6 +70,21 @@ try {
       await page.close();
     }
   });
+  await test('Invitation link requires explicit browser confirmation', async () => {
+    const page = await guest.newPage();
+    try {
+      const response = await page.goto(acceptUrl('/join?token_hash=acceptance-fixture-invite'), { timeout: 20_000 });
+      if (!response) throw new Error('Invitation page did not respond');
+      await page.getByRole('button', { name: 'Accept invitation' }).waitFor({ timeout: 15_000 });
+      const invalid = await guest.request.post(acceptUrl('/api/auth/invite'), {
+        form: { token_hash: 'short', password: 'fixture-password' }, maxRedirects: 0, timeout: 20_000,
+      });
+      if (!invalid.headers().location?.endsWith('/join?error=invalid')) throw new Error('Invalid invitation was not denied');
+      return { http: [expectStatus(response, [200]), expectStatus(invalid, [303])] };
+    } finally {
+      await page.close();
+    }
+  });
   await test('Signed-out protected paths reject unauthenticated access', async () => {
     const paths = [
       '/api/auth/intuit', '/api/quickbooks/companies', '/api/evidence/qbo-register',
