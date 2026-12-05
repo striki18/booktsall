@@ -81,6 +81,20 @@ export async function requireAuthContext(options?: { realmId?: string }) {
     throw new Error('FORBIDDEN');
   }
 
+  // The selected realm can remain in app metadata after access has been removed.
+  const { data: membership, error } = await supabase
+    .from('qbo_company_memberships')
+    .select('realm_id')
+    .eq('user_id', user.id)
+    .eq('realm_id', realmId)
+    .maybeSingle();
+
+  if (error) throw new Error('OWNERSHIP_LOOKUP_FAILED');
+  if (!membership) {
+    console.warn(JSON.stringify({ event: 'auth_denied', reason: 'membership_missing' }));
+    throw new Error('FORBIDDEN');
+  }
+
   return { supabase, user, realmId };
 }
 

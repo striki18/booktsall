@@ -14,6 +14,11 @@ vi.mock('next/headers', () => ({
 vi.mock('@supabase/ssr', () => ({
   createServerClient: vi.fn(() => ({
     auth: { getUser: mockGetUser },
+    from: () => ({
+      select: () => ({ eq: () => ({ eq: () => ({
+        maybeSingle: async () => ({ data: { realm_id: 'realm-1' }, error: null }),
+      }) }) }),
+    }),
   })),
 }));
 
