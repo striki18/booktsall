@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const database = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
 vi.mock('../lib/supabase-admin', () => ({ supabaseAdmin: database }));
 
-import { getAttachables, getCompanyInfo, getTransactionReport, getAccessToken, getTransactionById, getTransactions, normalizeAttachables, refreshAccessToken, storeToken } from '../lib/quickbooks';
+import { getAttachables, getCompanyInfo, getTransactionReport, getAccessToken, getTransactionById, getTransactions, normalizeAttachables, readQuickBooksExportEntity, refreshAccessToken, storeToken } from '../lib/quickbooks';
 
 beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', '');
@@ -304,5 +304,46 @@ describe('QuickBooks attachment export pagination', () => {
     const secondRequest = vi.mocked(fetch).mock.calls[1]?.[0];
     expect(typeof secondRequest === 'string' && new URL(secondRequest).searchParams.get('query'))
       .toBe('SELECT * FROM Attachable STARTPOSITION 1001 MAXRESULTS 1000');
+  });
+});
+
+describe('company export entity reader', () => {
+  const realm = '123456789';
+  beforeEach(async () => {
+    vi.stubEnv('ZEVIDT_QBO_TOKEN_KEY', '');
+    await storeToken({ access_token: 'fixture-access', refresh_token: 'fixture-refresh', expires_in: 3600 }, realm);
+  });
+
+  it('streams separate pages and includes inactive customers', async () => {
+    const customers = Array.from({ length: 1000 }, (_, index) => ({ Id: String(index + 1), Active: true }));
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json({ QueryResponse: { Customer: customers } }))
+      .mockResolvedValueOnce(Response.json({ QueryResponse: { Customer: [{ Id: '1001', Active: false }] } }));
+    const reader = readQuickBooksExportEntity(realm, 'Customer');
+    await expect(reader.next()).resolves.toEqual({ done: false, value: customers });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await expect(reader.next()).resolves.toEqual({ done: false, value: [{ Id: '1001', Active: false }] });
+    await expect(reader.next()).resolves.toMatchObject({ done: true });
+    const [request] = vi.mocked(fetch).mock.calls[1];
+    expect(typeof request === 'string' && new URL(request).searchParams.get('query'))
+      .toBe('SELECT * FROM Customer WHERE Active IN (true, false) STARTPOSITION 1001 MAXRESULTS 1000');
+  });
+
+  it('rejects repeated IDs before yielding corrupted export rows', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ QueryResponse: { Invoice: [{ Id: '1' }, { Id: 1 }] } }));
+    await expect(readQuickBooksExportEntity(realm, 'Invoice').next()).rejects.toThrow('missing or repeated ID');
+  });
+
+  it('distinguishes an empty entity from a malformed response', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json({ QueryResponse: {} }))
+      .mockResolvedValueOnce(Response.json({ Fault: {} }));
+    await expect(readQuickBooksExportEntity(realm, 'Invoice').next()).resolves.toMatchObject({ done: true });
+    await expect(readQuickBooksExportEntity(realm, 'Invoice').next()).rejects.toThrow('Invalid QuickBooks export response');
+  });
+
+  it('rejects a malformed realm without making a provider request', async () => {
+    await expect(readQuickBooksExportEntity('../foreign', 'Invoice').next()).rejects.toThrow('Invalid QuickBooks export scope');
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

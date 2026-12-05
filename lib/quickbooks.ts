@@ -514,6 +514,56 @@ function assertTransactionListResponse(report: TransactionListPayload | null): v
  *
  * Phase 10A: Wrapped with retry logic for HTTP 429 rate limiting.
  */
+const qboExportEntities = [
+  'Account', 'Attachable', 'Bill', 'BillPayment', 'CreditMemo', 'Customer', 'Deposit',
+  'Estimate', 'Invoice', 'Item', 'JournalEntry', 'Payment', 'Purchase', 'PurchaseOrder',
+  'RefundReceipt', 'SalesReceipt', 'Transfer', 'Vendor', 'VendorCredit',
+] as const;
+
+type QuickBooksExportEntity = typeof qboExportEntities[number];
+const qboPageSize = 1000;
+
+function fetchQuickBooksQuery(realmId: string, accessToken: string, query: string) {
+  const url = new URL('/v3/company/' + encodeURIComponent(realmId) + '/query', quickBooksApiOrigin());
+  url.searchParams.set('query', query);
+  return fetch(url.href, {
+    headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+    redirect: 'error',
+    signal: AbortSignal.timeout(30_000),
+    cache: 'no-store',
+  });
+}
+
+/** Stream a registered entity one page at a time. The caller owns access checks and artifact completion. */
+export async function* readQuickBooksExportEntity(realmId: string, entity: QuickBooksExportEntity) {
+  if (!/^\d+$/.test(realmId) || !qboExportEntities.includes(entity)) throw new Error('Invalid QuickBooks export scope');
+  const token = await getAccessToken(realmId);
+  const seen = new Set<string>();
+  // Intuit defaults these list entities to active records unless queried explicitly.
+  const includeInactive = entity === 'Account' || entity === 'Customer' || entity === 'Item' || entity === 'Vendor';
+  const filter = includeInactive ? ' WHERE Active IN (true, false)' : '';
+  for (let start = 1; ; start += qboPageSize) {
+    const query = `SELECT * FROM ${entity}${filter} STARTPOSITION ${start} MAXRESULTS ${qboPageSize}`;
+    const raw: unknown = await withApiRetry(async () => {
+      const response = await fetchQuickBooksQuery(realmId, token, query);
+      if (!response.ok) throw quickBooksHttpError('QuickBooks export query failed', response.status);
+      return response.json();
+    });
+    if (!qboRecord(raw) || !qboRecord(raw.QueryResponse)) throw new Error('Invalid QuickBooks export response');
+    const page = raw.QueryResponse[entity] ?? [];
+    if (!Array.isArray(page) || page.length > qboPageSize) throw new Error('Invalid QuickBooks export page');
+    const records: Record<string, unknown>[] = [];
+    for (const item of page as unknown[]) {
+      const id = qboRecord(item) ? qboIdentifier(item.Id) : null;
+      if (!id || !qboRecord(item) || seen.has(id)) throw new Error('QuickBooks export page contains a missing or repeated ID');
+      seen.add(id);
+      records.push(item);
+    }
+    if (records.length) yield records;
+    if (records.length < qboPageSize) return;
+  }
+}
+
 export async function getAttachables(requestedRealmId?: string) {
   return withApiRetry(async () => {
     // 1. Authenticate
@@ -526,7 +576,6 @@ export async function getAttachables(requestedRealmId?: string) {
     // 3. Pagination constants – QuickBooks caps at 1000 records per request.
     const PAGE_SIZE = 1000;
     let startPosition = 1; // QuickBooks uses 1‑based indexing.
-    const apiOrigin = quickBooksApiOrigin();
     const baseQuery = 'SELECT * FROM Attachable';
     const allAttachables: unknown[] = [];
     const seenIds = new Set<string>();
@@ -535,14 +584,7 @@ export async function getAttachables(requestedRealmId?: string) {
     while (true) {
       // Build a paginated query string.
       const paginatedQuery = `${baseQuery} STARTPOSITION ${startPosition} MAXRESULTS ${PAGE_SIZE}`;
-      const url = `${apiOrigin}/v3/company/${realmId}/query?query=${encodeURIComponent(paginatedQuery)}`;
-      const res = await fetch(url, {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          Accept: 'application/json',
-        },
-      });
+      const res = await fetchQuickBooksQuery(realmId, accessToken, paginatedQuery);
       lastHttpStatus = res.status;
       console.log('🔍 Attachable query response status:', res.status);
       if (!res.ok) {
