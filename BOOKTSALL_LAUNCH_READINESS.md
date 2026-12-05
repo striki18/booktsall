@@ -782,3 +782,7 @@ The existing attachment reader accepted duplicated records when Intuit repeated 
 The RapidOCR Dockerfile now has a build-context allowlist matching its existing package, library and worker source inputs. The web and RapidOCR build contexts exclude environment and key files. This does not change the default OCR engine, model, worker behavior or earlier rollback engines.
 
 Latest local regression on the attachment and build-context changes passed 569 tests across 76 files, zero-warning ESLint, TypeScript, production build and Git diff checks. Hosted service calls and live QuickBooks refresh were not executed in this batch.
+
+### Audit checklist workspace
+
+Audit Packages now reads existing engagement plans for the signed-in user's current authorized company. It displays saved audit types, periods, evidence names and checklist states, and links to the existing package library. Tests cover signed-out guidance and realm-scoped rendering against a controlled plan. The page uses existing catalog and plan data. Template editing, audit-specific package assembly and hosted acceptance remain open.

@@ -59,6 +59,17 @@ try {
       await page.close();
     }
   });
+  await test('Signed-out audit packages asks for sign-in', async () => {
+    const page = await guest.newPage();
+    try {
+      const response = await page.goto(acceptUrl('/audit-packages'), { timeout: 20_000 });
+      if (!response) throw new Error('Audit workspace did not respond');
+      await page.getByText('Sign in to view your audit checklists.', { exact: true }).waitFor({ timeout: 15_000 });
+      return { http: expectStatus(response, [200]) };
+    } finally {
+      await page.close();
+    }
+  });
   await test('Signed-out protected paths reject unauthenticated access', async () => {
     const paths = [
       '/api/auth/intuit', '/api/quickbooks/companies', '/api/evidence/qbo-register',
