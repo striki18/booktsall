@@ -5,7 +5,6 @@
 import { quickBooksApiOrigin } from './quickbooks-environment';
 import { supabaseAdmin } from './supabase-admin';
 import { withApiRetry, withDownloadRetry } from './retry';
-import { withRetry, DOWNLOAD_RETRY_CONFIG } from './retry';
 import { protectQboToken, qboTokenEncryptionKey, unprotectQboToken } from './qbo-token-protection';
 
 interface QuickBooksTokenInput {
@@ -108,42 +107,36 @@ export async function refreshAccessToken(refreshToken: string, realmId: string) 
     refresh_token: refreshToken,
   });
 
-  // Use retry logic for network failures (similar to download retry config)
-  // with 3 retries and 5 second wait between attempts
-  return await withRetry(async () => {
-    // Add timeout to prevent indefinite hanging
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 30000); // 30 second timeout
-
-    try {
-      const res = await fetch(tokenUrl, {
-        method: 'POST',
-        headers: {
-          Authorization: `Basic ${basicAuth}`,
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: body.toString(),
-        signal: controller.signal,
-      });
-
-      if (!res.ok) {
-        throw quickBooksHttpError(`Failed to refresh QuickBooks token: ${res.status}`, res.status);
-      }
-
-      const data = await res.json();
-      await storeToken(data, realmId);
-      return data.access_token;
-    } finally {
-      clearTimeout(timeoutId);
-    }
-  }, {
-    ...DOWNLOAD_RETRY_CONFIG,
-    maxRetries: 3,
-    waitMs: 5000,
-    onRetry: (attempt) => {
-      console.log(`[QuickBooks Token Refresh] Retry attempt ${attempt}/3`);
+  // An uncertain exchange or failed save may follow provider-side rotation.
+  // Never replay the exchange inside this attempt.
+  const res = await fetch(tokenUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `Basic ${basicAuth}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
     },
+    body: body.toString(),
+    signal: AbortSignal.timeout(30_000),
+    redirect: 'error',
   });
+  if (!res.ok) {
+    throw quickBooksHttpError(`Failed to refresh QuickBooks token: ${res.status}`, res.status);
+  }
+
+  const data: unknown = await res.json();
+  if (!data || typeof data !== 'object' ||
+      !('access_token' in data) || typeof data.access_token !== 'string' || !data.access_token ||
+      !('refresh_token' in data) || typeof data.refresh_token !== 'string' || !data.refresh_token ||
+      !('expires_in' in data) || typeof data.expires_in !== 'number' ||
+      !Number.isSafeInteger(data.expires_in) || data.expires_in <= 0) {
+    throw new Error('Invalid QuickBooks token refresh response');
+  }
+  await storeToken({
+    access_token: data.access_token,
+    refresh_token: data.refresh_token,
+    expires_in: data.expires_in,
+  }, realmId);
+  return data.access_token;
 }
 
 /** Get a valid access token, refreshing if needed. */

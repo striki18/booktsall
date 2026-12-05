@@ -87,6 +87,10 @@ jobs:
           docker run --rm --network none --memory 2g --memory-swap 2g --cpus 2 booktsall-rapid sh -eu -c '
             "$ZEVIDT_OCR_PYTHON" -c "from PIL import Image, ImageDraw, ImageFont; im=Image.new((\"RGB\"),(900,220),\"white\"); ImageDraw.Draw(im).text((24,40),\"TEST RECEIPT 12345\",fill=\"black\",font=ImageFont.load_default(size=44)); im.save(\"/tmp/receipt.png\"); im.save(\"/tmp/receipt.pdf\"); im.save(\"/tmp/oversized.pdf\",save_all=True,append_images=[im]*12)"
             export ZEVIDT_OCR_SERVICE_KEY=$(od -An -N32 -tx1 /dev/urandom | tr -d " \n")
+            NEXT_PUBLIC_SUPABASE_URL=https://ozruxywdztetkpykmvmh.supabase.co \
+              INTUIT_REALM_ID=9341458707866620 SUPABASE_SERVICE_ROLE_KEY=fixture-only \
+              ZEVIDT_QBO_TOKEN_KEY=$(od -An -N32 -tx1 /dev/urandom | tr -d " \n") \
+              node scripts/ocr/run-evidence-jobs.mjs --check-config
             for boot in initial restarted; do
             echo "Worker smoke: $boot"
             node scripts/ocr/hosted-worker.mjs &

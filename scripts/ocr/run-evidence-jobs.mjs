@@ -4,6 +4,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 if (process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, '') !== 'https://ozruxywdztetkpykmvmh.supabase.co' ||
     process.env.INTUIT_REALM_ID !== '9341458707866620') throw new Error('Unexpected Booktsall sandbox target');
 
+if (!/^[a-f0-9]{64}$/i.test(process.env.ZEVIDT_QBO_TOKEN_KEY ?? '')) {
+  throw new Error('The evidence worker needs the same QBO token-protection key as the application');
+}
+
 registerHooks({
   resolve(specifier, context, next) {
     if (specifier.startsWith('@/lib/')) return next(new URL('../../lib/' + specifier.slice(6) + '.ts', import.meta.url).href, context);
@@ -20,10 +24,6 @@ const { recordProcessedEvidence } = await import('../../lib/qbo-evidence-ingesti
 if (process.argv.includes('--check-config')) {
   console.log('Booktsall evidence-job runner loaded');
   process.exit(0);
-}
-
-if (!/^[a-f0-9]{64}$/i.test(process.env.ZEVIDT_QBO_TOKEN_KEY ?? '')) {
-  throw new Error('The evidence worker needs the same QBO token-protection key as the application');
 }
 
 let stopping = false;

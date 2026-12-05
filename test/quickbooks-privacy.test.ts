@@ -1,9 +1,10 @@
 import { quickBooksApiOrigin } from '../lib/quickbooks-environment';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../lib/supabase-admin', () => ({ supabaseAdmin: { from: vi.fn() } }));
+const database = vi.hoisted(() => ({ from: vi.fn() }));
+vi.mock('../lib/supabase-admin', () => ({ supabaseAdmin: database }));
 
-import { getCompanyInfo, getTransactionReport, getAccessToken, getTransactionById, getTransactions, normalizeAttachables, storeToken } from '../lib/quickbooks';
+import { getCompanyInfo, getTransactionReport, getAccessToken, getTransactionById, getTransactions, normalizeAttachables, refreshAccessToken, storeToken } from '../lib/quickbooks';
 
 beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', '');
@@ -11,6 +12,56 @@ beforeEach(() => {
   vi.stubEnv('NODE_ENV', 'test');
   vi.stubGlobal('fetch', vi.fn());
   vi.spyOn(console, 'log').mockImplementation(() => undefined);
+});
+
+it('does not repeat a successful Intuit exchange when token persistence fails', async () => {
+  vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://fixture.invalid');
+  vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'fixture-only');
+  vi.stubEnv('ZEVIDT_QBO_TOKEN_KEY', '');
+  vi.useFakeTimers();
+  const writeError = Object.assign(new Error('Storage unavailable'), { code: 'ECONNRESET' });
+  const write = vi.fn().mockResolvedValue({ error: writeError });
+  database.from.mockReturnValue({ upsert: write });
+  vi.mocked(fetch).mockImplementation(async () => Response.json({
+    access_token: 'fixture-access', refresh_token: 'fixture-rotated', expires_in: 3600,
+  }));
+  try {
+    const result = refreshAccessToken('fixture-original', 'refresh-realm').catch((error: unknown) => error);
+    await vi.runAllTimersAsync();
+    expect(await result).toBeInstanceOf(Error);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledTimes(1);
+  } finally {
+    database.from.mockReset();
+    vi.useRealTimers();
+  }
+});
+
+it('reuses the same refresh for concurrent requests within one worker', async () => {
+  vi.stubEnv('ZEVIDT_QBO_TOKEN_KEY', '');
+  const realm = 'fixture-concurrent-refresh';
+  await storeToken({
+    access_token: 'fixture-expired',
+    refresh_token: 'fixture-original',
+    expires_at: new Date(Date.now() - 60_000).toISOString(),
+  }, realm);
+  vi.mocked(fetch).mockImplementation(async () => Response.json({
+    access_token: 'fixture-new', refresh_token: 'fixture-rotated', expires_in: 3600,
+  }));
+  await expect(Promise.all([getAccessToken(realm), getAccessToken(realm)]))
+    .resolves.toEqual(['fixture-new', 'fixture-new']);
+  await expect(getAccessToken(realm)).resolves.toBe('fixture-new');
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('rejects incomplete refresh data and leaves the existing token state intact', async () => {
+  vi.stubEnv('ZEVIDT_QBO_TOKEN_KEY', '');
+  const realm = 'fixture-malformed-refresh';
+  await storeToken({ access_token: 'fixture-existing', refresh_token: 'fixture-original', expires_in: 3600 }, realm);
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ access_token: 'fixture-invalid', expires_in: 3600 }));
+  await expect(refreshAccessToken('fixture-original', realm)).rejects.toThrow('Invalid QuickBooks token refresh response');
+  await expect(getAccessToken(realm)).resolves.toBe('fixture-existing');
+  expect(fetch).toHaveBeenCalledTimes(1);
 });
 
 describe('QuickBooks transaction log privacy', () => {

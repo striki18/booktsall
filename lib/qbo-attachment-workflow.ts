@@ -16,9 +16,12 @@ type EventType =
 const APPROVED_SANDBOX_REALM_ID = '9341458707866620';
 
 export class QboAttachmentWorkflowError extends Error {
-  constructor(message: string, readonly status: number) {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
     super(message);
     this.name = 'QboAttachmentWorkflowError';
+    this.status = status;
   }
 }
 
