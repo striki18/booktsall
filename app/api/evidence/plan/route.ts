@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { generateCsv } from '@/lib/csv';
 import { requireOwnedEngagement, ownershipErrorStatus } from '@/lib/resource-access';
 
 /** GET /api/evidence/plan?engagement_id=<uuid>
@@ -56,6 +57,23 @@ export async function GET(request: Request) {
       display_order: row.audit_evidence_catalog.display_order,
     }));
 
+    if (searchParams.get('format') === 'csv') {
+      const csv = generateCsv(result, [
+        { key: 'evidence_name', header: 'Evidence' },
+        { key: 'category', header: 'Category' },
+        { key: 'description', header: 'Description' },
+        { key: 'owner_type', header: 'Responsible party' },
+        { key: 'status', header: 'Status' },
+      ]);
+      return new Response(csv, {
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="audit-checklist.csv"',
+          'Cache-Control': 'private, no-store',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    }
     return NextResponse.json(result);
   } catch (e) {
     const authStatus = ownershipErrorStatus(e);

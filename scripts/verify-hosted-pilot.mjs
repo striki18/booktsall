@@ -88,6 +88,8 @@ try {
   await test('Signed-out protected paths reject unauthenticated access', async () => {
     const paths = [
       '/api/auth/intuit', '/api/quickbooks/companies', '/api/evidence/qbo-register',
+      '/api/firm/usage?from=2026-02-01&until=2026-03-01',
+      '/api/evidence/plan?format=csv&engagement_id=' + absentId,
       '/api/evidence/document/' + absentId, '/api/evidence/package/' + absentId + '/download',
     ];
     return { http: await Promise.all(paths.map(async (path) => (await checkedGet(guest.request, path, [401])).status())) };

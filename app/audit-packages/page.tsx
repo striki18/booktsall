@@ -55,6 +55,9 @@ export default async function AuditPackagesPage() {
           {engagements.map((engagement) => (
             <section key={engagement.id} className="mb-4 rounded-2xl border border-[#e4e7ec] bg-white p-6">
               <h2 className="text-lg font-semibold">{engagement.audit_type}</h2>
+              <a href={`/api/evidence/plan?engagement_id=${encodeURIComponent(engagement.id)}&format=csv`} className="mt-2 inline-block text-sm text-[#3159c9] underline">
+                Download checklist CSV
+              </a>
               <p className="mt-1 text-sm text-[#667085]">{engagement.start_date} to {engagement.end_date} · {engagement.status}</p>
               {engagement.audit_evidence_plan.length === 0 ? <p className="mt-4">This audit has no checklist items yet.</p> : (
                 <ul className="mt-4 divide-y divide-[#e4e7ec]">
