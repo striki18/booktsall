@@ -1,0 +1,16 @@
+**
+!package.json
+!package-lock.json
+!next.config.ts
+!postcss.config.mjs
+!proxy.ts
+!tsconfig.json
+!app
+!app/**
+!lib
+!lib/**
+**/.env*
+**/*.pem
+**/*.key
+**/*.pfx
+**/*.clixml

@@ -40,6 +40,39 @@ jobs:
             sleep 1
           done
           node scripts/verify-empty-register.mjs
+  web-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and start the web image without service credentials
+        run: |
+          docker build --tag booktsall-web \
+            --build-arg NEXT_PUBLIC_SUPABASE_URL=https://benchmark.invalid \
+            --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY=fixture-only \
+            --build-arg NEXT_PUBLIC_APP_URL=http://127.0.0.1:3000 .
+          docker run --detach --network none --name booktsall-web \
+            -e NEXT_PUBLIC_SUPABASE_URL=https://benchmark.invalid \
+            -e NEXT_PUBLIC_SUPABASE_ANON_KEY=fixture-only \
+            -e NEXT_PUBLIC_APP_URL=http://127.0.0.1:3000 \
+            -e SUPABASE_SERVICE_ROLE_KEY=fixture-only booktsall-web
+          for attempt in $(seq 1 45); do
+            if docker exec booktsall-web node -e "fetch('http://127.0.0.1:3000/login').then(r=>{if(r.status!==200)process.exit(1)}).catch(()=>process.exit(1))"; then break; fi
+            sleep 1
+          done
+          docker exec booktsall-web node -e "
+            const assert=require('node:assert/strict');
+            (async()=>{
+              assert.notEqual(process.getuid(),0);
+              const origin='http://127.0.0.1:3000';
+              assert.equal((await fetch(origin+'/login',{redirect:'manual'})).status,200);
+              assert.equal((await fetch(origin+'/api/auth/intuit',{redirect:'manual'})).status,401);
+              assert.equal((await fetch(origin+'/api/evidence/package/1/download',{redirect:'manual'})).status,401);
+            })().catch(error=>{ console.error(error.message); process.exit(1); });
+          "
+          docker inspect --format '{{.Config.User}}' booktsall-web | grep -Fx node
   clean-production-audit:
     strategy:
       matrix:
