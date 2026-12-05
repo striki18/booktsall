@@ -514,13 +514,13 @@ function assertTransactionListResponse(report: TransactionListPayload | null): v
  *
  * Phase 10A: Wrapped with retry logic for HTTP 429 rate limiting.
  */
-const qboExportEntities = [
+export const qboExportEntities = [
   'Account', 'Attachable', 'Bill', 'BillPayment', 'CreditMemo', 'Customer', 'Deposit',
   'Estimate', 'Invoice', 'Item', 'JournalEntry', 'Payment', 'Purchase', 'PurchaseOrder',
   'RefundReceipt', 'SalesReceipt', 'Transfer', 'Vendor', 'VendorCredit',
 ] as const;
 
-type QuickBooksExportEntity = typeof qboExportEntities[number];
+export type QuickBooksExportEntity = typeof qboExportEntities[number];
 const qboPageSize = 1000;
 
 function fetchQuickBooksQuery(realmId: string, accessToken: string, query: string) {
