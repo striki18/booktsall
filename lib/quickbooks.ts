@@ -529,6 +529,7 @@ export async function getAttachables(requestedRealmId?: string) {
     const apiOrigin = quickBooksApiOrigin();
     const baseQuery = 'SELECT * FROM Attachable';
     const allAttachables: unknown[] = [];
+    const seenIds = new Set<string>();
     let lastHttpStatus: number | null = null;
 
     while (true) {
@@ -555,11 +556,12 @@ export async function getAttachables(requestedRealmId?: string) {
       // QuickBooks may nest the results under `QueryResponse.Attachable` or directly
       // under `Attachable`. Normalise to an array.
       const batch = readAttachables(raw);
-      if (Array.isArray(batch)) {
-        allAttachables.push(...batch);
-      } else if (batch) {
-        // Single object case – still push to the collection.
-        allAttachables.push(batch);
+      const attachments: unknown[] = Array.isArray(batch) ? batch : batch ? [batch] : [];
+      for (const attachment of attachments) {
+        const id = qboRecord(attachment) ? qboIdentifier(attachment.Id) : null;
+        if (id && seenIds.has(id)) throw new Error('QuickBooks attachment pagination returned a repeated ID');
+        if (id) seenIds.add(id);
+        allAttachables.push(attachment);
       }
 
       // If the batch size is less than the page size, we have reached the final page.

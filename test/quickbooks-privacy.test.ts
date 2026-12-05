@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const database = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
 vi.mock('../lib/supabase-admin', () => ({ supabaseAdmin: database }));
 
-import { getCompanyInfo, getTransactionReport, getAccessToken, getTransactionById, getTransactions, normalizeAttachables, refreshAccessToken, storeToken } from '../lib/quickbooks';
+import { getAttachables, getCompanyInfo, getTransactionReport, getAccessToken, getTransactionById, getTransactions, normalizeAttachables, refreshAccessToken, storeToken } from '../lib/quickbooks';
 
 beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', '');
@@ -275,5 +275,34 @@ describe('QuickBooks refresh across replicas', () => {
     database.rpc.mockResolvedValue({ data: null, error: new Error('RPC missing') });
     await expect(refreshAccessToken('outdated-value', 'fixture-realm')).rejects.toThrow('coordination unavailable');
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('QuickBooks attachment export pagination', () => {
+  const realm = 'fixture-attachment-pages';
+  const batch = Array.from({ length: 1000 }, (_, index) => ({ Id: String(index + 1) }));
+  beforeEach(async () => {
+    vi.stubEnv('ZEVIDT_QBO_TOKEN_KEY', '');
+    await storeToken({ access_token: 'fixture-access', refresh_token: 'fixture-refresh', expires_in: 3600 }, realm);
+  });
+
+  it('fails if Intuit repeats an attachment page instead of returning duplicate files', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json({ QueryResponse: { Attachable: batch } }))
+      .mockResolvedValueOnce(Response.json({ QueryResponse: { Attachable: batch } }))
+      .mockResolvedValueOnce(Response.json({ QueryResponse: {} }));
+    await expect(getAttachables(realm)).rejects.toThrow('QuickBooks attachment pagination returned a repeated ID');
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps complete distinct pages and the existing result contract', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json({ QueryResponse: { Attachable: batch } }))
+      .mockResolvedValueOnce(Response.json({ QueryResponse: { Attachable: [{ Id: '1001' }] } }));
+    const result = await getAttachables(realm);
+    expect(result).toEqual({ attachables: [...batch, { Id: '1001' }], httpStatus: 200 });
+    const secondRequest = vi.mocked(fetch).mock.calls[1]?.[0];
+    expect(typeof secondRequest === 'string' && new URL(secondRequest).searchParams.get('query'))
+      .toBe('SELECT * FROM Attachable STARTPOSITION 1001 MAXRESULTS 1000');
   });
 });

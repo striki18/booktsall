@@ -774,3 +774,11 @@ Direct Supabase access has a separate enforcement path. Read-only catalog inspec
 On the isolated restored database the authenticated role retained access to 88 inbox rows and 97 evidence Storage metadata rows after the test removed the membership inside a transaction. Migration 02200 adds restrictive gates to 24 public tables and the evidence bucket. The existing resource-specific policies still apply. The new gates require active membership for the JWT's selected company. In the repeat rehearsal the authorized counts were unchanged, a revoked member saw zero rows on all 24 tables and zero evidence objects, and the trusted server role kept access. Rollback restored the original membership count of one. The migration contains policy DDL only and needs separate approval before the NEW project changes. Previously issued signed URLs remain governed by their existing lifetime.
 
 The existing authentication tests now supply a membership query response for a valid member. The new tests verify current lookup, lost membership, failed lookup and foreign realm handling. A live revocation exercise remains part of two-company hosted acceptance.
+
+### Attachment enumeration and build context boundaries
+
+The existing attachment reader accepted duplicated records when Intuit repeated a page. A controlled reproduction returned 2,000 entries from two identical 1,000-record pages. It now fails on a repeated attachment ID. The distinct-page fixture still returns 1,001 records, uses the documented 1-based next offset and preserves the response contract. This protects evidence intake and eventual export enumeration. Full company export, paid fulfillment and live large-company reconciliation remain open.
+
+The RapidOCR Dockerfile now has a build-context allowlist matching its existing package, library and worker source inputs. The web and RapidOCR build contexts exclude environment and key files. This does not change the default OCR engine, model, worker behavior or earlier rollback engines.
+
+Latest local regression on the attachment and build-context changes passed 569 tests across 76 files, zero-warning ESLint, TypeScript, production build and Git diff checks. Hosted service calls and live QuickBooks refresh were not executed in this batch.

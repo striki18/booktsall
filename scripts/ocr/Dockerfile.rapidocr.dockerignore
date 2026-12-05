@@ -1,0 +1,17 @@
+**
+!package.json
+!package-lock.json
+!lib
+!lib/**
+!scripts
+scripts/**
+!scripts/ocr
+scripts/ocr/**
+!scripts/ocr/hosted-worker.mjs
+!scripts/ocr/run-evidence-jobs.mjs
+!scripts/ocr/rapidocr_worker.py
+**/.env*
+**/*.pem
+**/*.key
+**/*.pfx
+**/*.clixml
