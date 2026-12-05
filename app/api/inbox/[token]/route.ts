@@ -2,7 +2,7 @@ import { POST as postInboxDocuments } from './documents/route';
 import { inboxTokenLookup } from '@/lib/inbox-link';
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
-import { MAX_EVIDENCE_UPLOAD_FILES, safeEvidenceStorageFilename, validateEvidenceFile } from '@/lib/upload-validation';
+import { EvidenceUploadBodyTooLarge, MAX_EVIDENCE_UPLOAD_FILES, readEvidenceUploadForm, safeEvidenceStorageFilename, validateEvidenceFile } from '@/lib/upload-validation';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -58,7 +58,7 @@ export async function POST(
     const quota = await supabaseAdmin.rpc('claim_public_inbox_upload', { p_realm_id: inbox.realm_id });
     if (quota.error || typeof quota.data !== 'boolean') return NextResponse.json({ error: 'Upload temporarily unavailable' }, { status: 503 });
     if (!quota.data) return NextResponse.json({ error: 'Upload limit reached. Try again later.' }, { status: 429, headers: { 'Retry-After': '600' } });
-    const formData = await request.formData();
+    const formData = await readEvidenceUploadForm(request);
     const files = formData.getAll('files') as File[];
 
     if (!files || files.length === 0) return NextResponse.json({ error: 'No files provided' }, { status: 400 });
@@ -130,7 +130,10 @@ export async function POST(
       uploaded: uploadedDocuments.length,
       documents: uploadedDocuments,
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof EvidenceUploadBodyTooLarge) {
+      return NextResponse.json({ error: 'Upload request is too large' }, { status: 413 });
+    }
     console.error('Public inbox upload failed');
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }

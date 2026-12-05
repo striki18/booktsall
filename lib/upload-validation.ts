@@ -47,3 +47,29 @@ export async function validateEvidenceFile(file: File): Promise<EvidenceFileVali
 export function safeEvidenceStorageFilename(filename: string): string {
   return filename.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_');
 }
+
+export class EvidenceUploadBodyTooLarge extends Error {}
+
+export function boundedEvidenceUploadBody(request: Request, maximum: number): Response {
+  const announced = request.headers.get('content-length');
+  if (announced && /^\d+$/.test(announced) && Number(announced) > maximum) {
+    throw new EvidenceUploadBodyTooLarge();
+  }
+  let bytes = 0;
+  const body = request.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      bytes += chunk.byteLength;
+      if (bytes > maximum) throw new EvidenceUploadBodyTooLarge();
+      controller.enqueue(chunk);
+    },
+  }));
+  return new Response(body, {
+    headers: { 'content-type': request.headers.get('content-type') ?? 'application/octet-stream' },
+  });
+}
+
+export function readEvidenceUploadForm(request: Request): Promise<FormData> {
+  // Allow the full supported batch plus bounded multipart headers.
+  const maximum = MAX_EVIDENCE_UPLOAD_BYTES * MAX_EVIDENCE_UPLOAD_FILES + 64 * 1024;
+  return boundedEvidenceUploadBody(request, maximum).formData();
+}

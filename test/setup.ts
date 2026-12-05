@@ -3,11 +3,6 @@
 
 import { vi } from 'vitest';
 
-// Mock environment variables if needed
-vi.mock('dotenv', () => ({
-  config: vi.fn(),
-}));
-
 // Suppress console.log during tests unless DEBUG is set
 if (!process.env.DEBUG) {
   global.console.log = vi.fn();

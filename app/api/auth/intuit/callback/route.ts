@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
+import { quickBooksApiOrigin } from '@/lib/quickbooks-environment';
 import { cookies } from 'next/headers';
 import { requireUser } from '@/lib/auth';
 import { protectQboToken, qboTokenEncryptionKey } from '@/lib/qbo-token-protection';
@@ -82,6 +83,7 @@ export async function GET(request: Request) {
   }
 
   try {
+    const apiOrigin = quickBooksApiOrigin();
     const tokenKey = qboTokenEncryptionKey();
     const tokenData = await exchangeCode(code, codeVerifier, process.env.INTUIT_REDIRECT_URI!);
     if (!tokenData || typeof tokenData !== 'object' ||
@@ -91,7 +93,7 @@ export async function GET(request: Request) {
         !Number.isFinite(Number(tokenData.expires_in)) || Number(tokenData.expires_in) <= 0) {
       throw new Error('Invalid QuickBooks token response');
     }
-    const company = await fetch(`https://sandbox-quickbooks.api.intuit.com/v3/company/${realmId}/companyinfo/${realmId}`, {
+    const company = await fetch(`${apiOrigin}/v3/company/${realmId}/companyinfo/${realmId}`, {
       headers: { Authorization: `Bearer ${tokenData.access_token}`, Accept: 'application/json' },
       cache: 'no-store',
       redirect: 'error',
@@ -138,9 +140,8 @@ export async function GET(request: Request) {
     if (membershipError) throw membershipError;
 
     // Bind the selected company to server-controlled user metadata.
-    const realmIds = new Set<string>([...previouslyAuthorizedRealms, realmId]);
     const { error: metadataError } = await supabaseAdmin.auth.admin.updateUserById(user.id, {
-      app_metadata: { ...user.app_metadata, realm_id: realmId, qbo_realm_ids: [...realmIds] },
+      app_metadata: { realm_id: realmId },
     });
     if (metadataError) throw metadataError;
 

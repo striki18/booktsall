@@ -56,7 +56,10 @@ export async function getUserRealmId(): Promise<string | null> {
 
 export async function requireUser() {
   const user = await getCurrentUser();
-  if (!user) throw new Error('UNAUTHORIZED');
+  if (!user) {
+    console.warn(JSON.stringify({ event: 'auth_denied', reason: 'session_missing_or_invalid' }));
+    throw new Error('UNAUTHORIZED');
+  }
   return user;
 }
 
@@ -66,11 +69,17 @@ export async function requireUser() {
  */
 export async function requireAuthContext(options?: { realmId?: string }) {
   const { supabase, user } = await getServerAuth();
-  if (!user) throw new Error('UNAUTHORIZED');
+  if (!user) {
+    console.warn(JSON.stringify({ event: 'auth_denied', reason: 'session_missing_or_invalid' }));
+    throw new Error('UNAUTHORIZED');
+  }
 
   const realmId: unknown = user.app_metadata?.realm_id;
   if (typeof realmId !== 'string' || !realmId) throw new Error('NO_REALM_ID');
-  if (options?.realmId && options.realmId !== realmId) throw new Error('FORBIDDEN');
+  if (options?.realmId && options.realmId !== realmId) {
+    console.warn(JSON.stringify({ event: 'auth_denied', reason: 'realm_mismatch' }));
+    throw new Error('FORBIDDEN');
+  }
 
   return { supabase, user, realmId };
 }

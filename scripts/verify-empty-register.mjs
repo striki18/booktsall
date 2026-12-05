@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import AdmZip from 'adm-zip';
+import { packageVerificationKey, signPackageSeal } from '../lib/package-verification.ts';
 import { chromium } from 'playwright';
 
 const origin = new URL(process.env.BOOKTSALL_BROWSER_ORIGIN ?? 'http://127.0.0.1:3023');
 if (origin.hostname !== '127.0.0.1') throw new Error('Use an isolated localhost build.');
 
-const browser = await chromium.launch({ channel: 'chrome' });
+const browser = await chromium.launch(process.env.CI ? {} : { channel: 'chrome' });
 try {
   for (const status of [200, 503]) {
     const page = await browser.newPage();
@@ -58,6 +61,39 @@ try {
     console.log(JSON.stringify({ requests, pageErrors, consoleErrors }));
     await page.close();
   }
+
+  const key = packageVerificationKey();
+  assert.ok(key, 'Use the same ephemeral verifier key for this script and the local application.');
+  const archive = new AdmZip();
+  archive.addFile('fixture.txt', Buffer.from('Booktsall synthetic package'));
+  const original = archive.toBuffer();
+  const modified = Buffer.from(original);
+  modified[10] ^= 1;
+  const seal = signPackageSeal({
+    sha256: createHash('sha256').update(original).digest('hex'),
+    createdAt: new Date().toISOString(),
+    version: 1,
+  }, key);
+
+  const verification = await browser.newPage();
+  const externalRequests = [];
+  await verification.route('**/*', route => {
+    if (new URL(route.request().url()).origin === origin.origin) return route.continue();
+    externalRequests.push('external-request');
+    return route.abort();
+  });
+  const response = await verification.goto(new URL('/verify-package/' + seal, origin).href);
+  assert.equal(response?.status(), 200);
+  assert.match(response.headers()['content-security-policy'] ?? '', /object-src 'none'/);
+  assert.match(response.headers()['content-security-policy-report-only'] ?? '', /script-src 'self'/);
+  const file = verification.locator('#zip-check');
+  await file.setInputFiles({ name: 'fixture.zip', mimeType: 'application/zip', buffer: original });
+  await verification.getByText('Verified. This is the exact ZIP sealed by Zevidt.', { exact: true }).waitFor();
+  await file.setInputFiles({ name: 'modified.zip', mimeType: 'application/zip', buffer: modified });
+  await verification.getByText('This file differs from the ZIP sealed by Zevidt.', { exact: true }).waitFor();
+  assert.deepEqual(externalRequests, []);
+  await verification.close();
+  console.log('Browser PASS: the original ZIP verified and the one-byte modification failed.');
 } finally {
   await browser.close();
 }

@@ -43,7 +43,7 @@ export async function POST(request: Request) {
     if (!membership) return NextResponse.json({ error: 'Company is not connected to this account' }, { status: 403 });
 
     const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(user.id, {
-      app_metadata: { ...user.app_metadata, realm_id: realmId },
+      app_metadata: { realm_id: realmId },
     });
     if (updateError) return NextResponse.json({ error: 'Unable to switch company' }, { status: 500 });
     return NextResponse.json({ activeRealmId: realmId }, { status: 200 });

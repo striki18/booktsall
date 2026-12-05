@@ -107,7 +107,7 @@ describe('QuickBooks OAuth and token-status routes', () => {
       expect(mocks.tokenInsert).toHaveBeenCalledOnce();
       expect(mocks.membershipUpsert).toHaveBeenCalledWith({ user_id: 'user-1', realm_id: '9341458707866620' }, { onConflict: 'user_id,realm_id' });
       expect(mocks.updateUserById).toHaveBeenCalledWith('user-1', {
-        app_metadata: { realm_id: '9341458707866620', qbo_realm_ids: ['realm-1', '9341458707866620'] },
+        app_metadata: { realm_id: '9341458707866620' },
       });
     } finally {
       globalThis.fetch = originalFetch;
@@ -168,7 +168,7 @@ describe('QuickBooks OAuth and token-status routes', () => {
       expect(response.status).toBe(307);
       expect(mocks.membershipUpsert).toHaveBeenCalledWith({ user_id: 'user-1', realm_id: '123456' }, { onConflict: 'user_id,realm_id' });
       expect(mocks.updateUserById).toHaveBeenCalledWith('user-1', {
-        app_metadata: { realm_id: '123456', qbo_realm_ids: ['initial-sandbox', '123456'] },
+        app_metadata: { realm_id: '123456' },
       });
     } finally {
       globalThis.fetch = originalFetch;

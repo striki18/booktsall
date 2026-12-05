@@ -1,3 +1,4 @@
+import { boundedEvidenceUploadBody, EvidenceUploadBodyTooLarge } from '../lib/upload-validation';
 import { describe, expect, it } from 'vitest';
 import { MAX_EVIDENCE_UPLOAD_BYTES, validateEvidenceFile } from '../lib/upload-validation';
 
@@ -20,4 +21,15 @@ describe('evidence upload validation', () => {
     await expect(validateEvidenceFile(unsupported)).resolves.toMatchObject({ valid: false });
     await expect(validateEvidenceFile(oversized)).resolves.toMatchObject({ valid: false, error: 'File exceeds the 20 MB limit' });
   });
+});
+
+it('rejects evidence upload bodies that exceed the limit with or without Content-Length', async () => {
+  const announced = new Request('http://localhost', {
+    method: 'POST', body: '12345', headers: { 'content-length': '5' },
+  });
+  expect(() => boundedEvidenceUploadBody(announced, 4)).toThrow(EvidenceUploadBodyTooLarge);
+  const unannounced = new Request('http://localhost', { method: 'POST', body: '12345' });
+  await expect(boundedEvidenceUploadBody(unannounced, 4).text()).rejects.toBeInstanceOf(EvidenceUploadBodyTooLarge);
+  const allowed = new Request('http://localhost', { method: 'POST', body: '1234' });
+  await expect(boundedEvidenceUploadBody(allowed, 4).text()).resolves.toBe('1234');
 });

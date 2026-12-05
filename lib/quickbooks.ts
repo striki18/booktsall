@@ -2,6 +2,7 @@
  * QuickBooks API client handling token retrieval, auto‑refresh, and helper methods.
  * It uses the Supabase table `quickbooks_tokens` for persistent storage.
  */
+import { quickBooksApiOrigin } from './quickbooks-environment';
 import { supabaseAdmin } from './supabase-admin';
 import { withApiRetry, withDownloadRetry } from './retry';
 import { withRetry, DOWNLOAD_RETRY_CONFIG } from './retry';
@@ -268,7 +269,7 @@ export async function getCompanyInfo(requestedRealmId?: string) {
   // was obtained via the production OAuth flow, and the sandbox domain returns
   // a 403 ApplicationAuthorizationFailed error.
   // Use the sandbox domain for CompanyInfo because the stored token is a sandbox token.
-  const baseDomain = 'https://sandbox-quickbooks.api.intuit.com';
+  const baseDomain = quickBooksApiOrigin();
   // API requires the realmId twice in the path for CompanyInfo.
   const url = `${baseDomain}/v3/company/${realmId}/companyinfo/${realmId}`;
 
@@ -302,12 +303,12 @@ export async function getTransactionReport(startDate: string, endDate: string, r
   const accessToken = await getAccessToken(realmId);
 
   // Use the sandbox domain for all requests (Phase 2A verification only).
-  const sandboxDomain = 'https://sandbox-quickbooks.api.intuit.com';
+  const apiOrigin = quickBooksApiOrigin();
 
   // The TransactionList report endpoint is not supported in the sandbox for this app.
   // Instead, query the Invoice entity directly, which provides transaction data.
   const query = `SELECT * FROM Invoice WHERE TxnDate >= '${startDate}' AND TxnDate <= '${endDate}'`;
-  const queryUrl = `${sandboxDomain}/v3/company/${realmId}/query?query=${encodeURIComponent(query)}`;
+  const queryUrl = `${apiOrigin}/v3/company/${realmId}/query?query=${encodeURIComponent(query)}`;
   const res = await fetch(queryUrl, {
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -377,8 +378,8 @@ export async function getTransactions(startDate: string, endDate: string, reques
     if (!realmId) throw new Error('Realm ID not available');
 
     // Use the sandbox domain for all requests.
-    const sandboxDomain = 'https://sandbox-quickbooks.api.intuit.com';
-    const reportUrl = `${sandboxDomain}/v3/company/${realmId}/reports/TransactionList?start_date=${encodeURIComponent(startDate)}&end_date=${encodeURIComponent(endDate)}`;
+    const apiOrigin = quickBooksApiOrigin();
+    const reportUrl = `${apiOrigin}/v3/company/${realmId}/reports/TransactionList?start_date=${encodeURIComponent(startDate)}&end_date=${encodeURIComponent(endDate)}`;
     const res = await fetch(reportUrl, {
       headers: {
         Authorization: `Bearer ${accessToken}`,
@@ -435,7 +436,7 @@ function assertTransactionListResponse(report: TransactionListPayload | null): v
  *      those will be added in later sub‑phases).
  *
  * The request URL follows the QuickBooks API specification:
- *   GET https://sandbox-quickbooks.api.intuit.com/v3/company/{realmId}/query?query=SELECT * FROM Attachable
+ *   GET {accountingApiOrigin}/v3/company/{realmId}/query?query=SELECT * FROM Attachable
  *
  * Errors are thrown for non‑OK HTTP responses so that the verification step can
  * detect a failure and retry if necessary.
@@ -469,7 +470,7 @@ export async function getAttachables(requestedRealmId?: string) {
     // 3. Pagination constants – QuickBooks caps at 1000 records per request.
     const PAGE_SIZE = 1000;
     let startPosition = 1; // QuickBooks uses 1‑based indexing.
-    const sandboxDomain = 'https://sandbox-quickbooks.api.intuit.com';
+    const apiOrigin = quickBooksApiOrigin();
     const baseQuery = 'SELECT * FROM Attachable';
     const allAttachables: unknown[] = [];
     let lastHttpStatus: number | null = null;
@@ -477,7 +478,7 @@ export async function getAttachables(requestedRealmId?: string) {
     while (true) {
       // Build a paginated query string.
       const paginatedQuery = `${baseQuery} STARTPOSITION ${startPosition} MAXRESULTS ${PAGE_SIZE}`;
-      const url = `${sandboxDomain}/v3/company/${realmId}/query?query=${encodeURIComponent(paginatedQuery)}`;
+      const url = `${apiOrigin}/v3/company/${realmId}/query?query=${encodeURIComponent(paginatedQuery)}`;
       const res = await fetch(url, {
         method: 'GET',
         headers: {
@@ -529,7 +530,7 @@ export async function getAttachablesForTransaction(entityType: string, entityId:
   return withApiRetry(async () => {
     const accessToken = await getAccessToken(requestedRealmId);
     const query = `SELECT * FROM Attachable WHERE AttachableRef.EntityRef.Type = '${canonicalType}' AND AttachableRef.EntityRef.value = '${entityId}'`;
-    const url = `https://sandbox-quickbooks.api.intuit.com/v3/company/${requestedRealmId}/query?query=${encodeURIComponent(query)}`;
+    const url = `${quickBooksApiOrigin()}/v3/company/${requestedRealmId}/query?query=${encodeURIComponent(query)}`;
     const response = await fetch(url, {
       method: 'GET',
       headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
@@ -552,7 +553,7 @@ export async function getAttachableById(attachableId: string, requestedRealmId?:
   return withApiRetry(async () => {
     const accessToken = await getAccessToken(requestedRealmId);
     const query = `SELECT * FROM Attachable WHERE Id = '${attachableId}'`;
-    const url = `https://sandbox-quickbooks.api.intuit.com/v3/company/${requestedRealmId}/query?query=${encodeURIComponent(query)}`;
+    const url = `${quickBooksApiOrigin()}/v3/company/${requestedRealmId}/query?query=${encodeURIComponent(query)}`;
     const response = await fetch(url, {
       method: 'GET',
       headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
@@ -584,7 +585,7 @@ export async function getTransactionById(entityType: string, entityId: string, r
     }
     const accessToken = await getAccessToken(requestedRealmId);
     const query = `SELECT * FROM ${entityType} WHERE Id = '${entityId}'`;
-    const url = `https://sandbox-quickbooks.api.intuit.com/v3/company/${requestedRealmId}/query?query=${encodeURIComponent(query)}`;
+    const url = `${quickBooksApiOrigin()}/v3/company/${requestedRealmId}/query?query=${encodeURIComponent(query)}`;
     const response = await fetch(url, {
       method: 'GET',
       headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
@@ -625,7 +626,7 @@ export async function downloadAttachableBytes(attachableId: string, requestedRea
     throw new Error('A valid QuickBooks realm and attachment ID are required');
   }
   const accessToken = await getAccessToken(requestedRealmId);
-  const url = `https://sandbox-quickbooks.api.intuit.com/v3/company/${requestedRealmId}/download/${attachableId}`;
+  const url = `${quickBooksApiOrigin()}/v3/company/${requestedRealmId}/download/${attachableId}`;
   const response = await withDownloadRetry(() => fetch(url, {
     method: 'GET',
     headers: { Authorization: `Bearer ${accessToken}` },
@@ -905,8 +906,8 @@ export async function uploadAttachable(
   const accessToken = await getAccessToken(realmId);
 
   // 3. Build the upload URL using the sandbox domain
-  const sandboxDomain = 'https://sandbox-quickbooks.api.intuit.com';
-  const uploadUrl = `${sandboxDomain}/v3/company/${realmId}/upload`;
+  const apiOrigin = quickBooksApiOrigin();
+  const uploadUrl = `${apiOrigin}/v3/company/${realmId}/upload`;
 
   // 4. Create multipart form data in the QBO upload format.
   //    Part names are zero-indexed: file_metadata_0 (JSON) and file_content_0 (binary).

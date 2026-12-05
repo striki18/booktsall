@@ -27,6 +27,32 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npx tsc --noEmit
+      - run: npm audit
+      - name: Verify browser register and ZIP integrity with isolated fixtures
+        run: |
+          npx playwright install chromium
+          export ZEVIDT_PACKAGE_VERIFY_KEY=$(od -An -N32 -tx1 /dev/urandom | tr -d " \n")
+          npm run start -- --hostname 127.0.0.1 --port 3023 &
+          app=$!
+          trap 'kill "$app" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 40); do
+            if node -e "fetch('http://127.0.0.1:3023/login').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"; then break; fi
+            sleep 1
+          done
+          node scripts/verify-empty-register.mjs
+  clean-production-audit:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --omit=dev
       - run: npm audit --omit=dev
   new-commit-secret-scan:
     runs-on: ubuntu-24.04

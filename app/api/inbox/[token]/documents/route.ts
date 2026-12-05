@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { processInboxDocument, type ProcessedDocumentResult } from '../../../../../lib/document-extraction';
 import { updateRegisterForDocument } from '../../../../../lib/qbo-evidence-register';
 import { recordProcessedEvidence, type EvidenceIngestionResult } from '../../../../../lib/qbo-evidence-ingestion';
-import { MAX_EVIDENCE_UPLOAD_FILES, validateEvidenceFile } from '../../../../../lib/upload-validation';
+import { EvidenceUploadBodyTooLarge, MAX_EVIDENCE_UPLOAD_FILES, readEvidenceUploadForm, validateEvidenceFile } from '../../../../../lib/upload-validation';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -85,7 +85,7 @@ export async function POST(
     } else {
       const denied = await claimQuota();
       if (denied) return denied;
-      const formData = await request.formData();
+      const formData = await readEvidenceUploadForm(request);
       const values = formData.getAll('files');
       if (values.length === 0) return NextResponse.json({ error: 'No files provided' }, { status: 400 });
       if (values.length > MAX_EVIDENCE_UPLOAD_FILES) {
@@ -212,7 +212,10 @@ export async function POST(
     }
 
     return NextResponse.json({ documents: uploadedDocuments }, { status: 201 });
-  } catch {
+  } catch (error) {
+    if (error instanceof EvidenceUploadBodyTooLarge) {
+      return NextResponse.json({ error: 'Upload request is too large' }, { status: 413 });
+    }
     console.error('Inbox document upload failed');
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }

@@ -494,11 +494,7 @@ export async function generatePackage(
 
         // Report failed downloads
         if (qboFailedDownloads.length > 0) {
-          console.log('\n--- QBO-Side-Only Attachment Download Failures ---');
-          for (const failure of qboFailedDownloads) {
-            console.log(`  Attachment download failure: ${failure.reason}`);
-          }
-          console.log('----------------------------------------------------\n');
+          console.warn('QuickBooks attachment downloads failed:', qboFailedDownloads.length);
         }
       } finally {
         // Clean up temporary directory

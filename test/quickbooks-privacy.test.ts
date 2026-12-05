@@ -1,3 +1,4 @@
+import { quickBooksApiOrigin } from '../lib/quickbooks-environment';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../lib/supabase-admin', () => ({ supabaseAdmin: { from: vi.fn() } }));
@@ -112,4 +113,10 @@ describe('QuickBooks transaction log privacy', () => {
 
     await expect(getTransactions('2026-11-01', '2026-11-30', realmId)).resolves.toEqual(emptyReport);
   });
+});
+
+it('only accepts the two Intuit Accounting API environments', () => {
+  expect(quickBooksApiOrigin('sandbox')).toBe('https://sandbox-quickbooks.api.intuit.com');
+  expect(quickBooksApiOrigin('production')).toBe('https://quickbooks.api.intuit.com');
+  expect(() => quickBooksApiOrigin('https://example.invalid')).toThrow('INTUIT_ENVIRONMENT');
 });

@@ -1,7 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import type { supabaseAdmin } from './supabase-admin';
-import { MAX_EVIDENCE_UPLOAD_BYTES } from './upload-validation';
+import { boundedEvidenceUploadBody, EvidenceUploadBodyTooLarge, MAX_EVIDENCE_UPLOAD_BYTES } from './upload-validation';
 
 type Intent = { id: string; name: string; size: number; expires: number };
 
@@ -23,7 +23,13 @@ export async function stageDirectEvidenceUpload(request: Request, context: {
     const extension = intent.name.slice(intent.name.lastIndexOf('.')).toLowerCase();
     return `${context.folder(intent.id)}/document${extension}`;
   };
-  const body = await request.json().catch(() => null);
+  const payload = await Promise.resolve()
+    .then(() => boundedEvidenceUploadBody(request, 8 * 1024).json())
+    .catch((error: unknown) => error instanceof EvidenceUploadBodyTooLarge ? error : null);
+  if (payload instanceof EvidenceUploadBodyTooLarge) {
+    return NextResponse.json({ error: 'Upload request is too large' }, { status: 413 });
+  }
+  const body = payload;
   if (body?.action === 'prepare') {
     const { name, size } = body;
     if (typeof name !== 'string' || name.length > 255 || /[\u0000-\u001f]/.test(name) ||

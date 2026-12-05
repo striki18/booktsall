@@ -113,7 +113,7 @@ export async function generateZip(
       settled = true;
 
       console.log(
-        `ZIP created: ${zipPath} (${archive.pointer()} bytes)`
+        `ZIP created (${archive.pointer()} bytes)`
       );
 
       resolve(zipPath);

@@ -27,9 +27,9 @@ function pdfFile() {
 }
 
 function requestWithFiles(files: FormDataEntryValue[] = [pdfFile()]) {
-  return {
-    formData: async () => ({ getAll: () => files }),
-  } as never;
+  const form = new FormData();
+  for (const file of files) form.append('files', file);
+  return new Request('http://localhost/api/inbox/token/documents', { method: 'POST', body: form }) as never;
 }
 
 function makeQuery(table: string) {
